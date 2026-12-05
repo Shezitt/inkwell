@@ -55,4 +55,9 @@ if(UNIX AND NOT APPLE)
           DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
   install(FILES "${PROJECT_SOURCE_DIR}/data/icons/io.github.shezitt.Inkwell.svg"
           DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
+  # Where Debian and most distributions look for a package's licence.
+  install(
+    FILES "${PROJECT_SOURCE_DIR}/LICENSE"
+    DESTINATION ${CMAKE_INSTALL_DOCDIR}
+    RENAME copyright)
 endif()

@@ -39,6 +39,10 @@ add_compile_definitions(
 
 add_subdirectory(src)
 
+if(UNIX AND NOT APPLE)
+  include(Packaging)
+endif()
+
 if(INKWELL_BUILD_TESTS)
   enable_testing()
   add_subdirectory(tests)

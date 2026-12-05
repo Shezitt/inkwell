@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - View > Theme chooses the colours: Follow System, as before, or always
   Light or always Dark, whatever the system uses. The choice is remembered.
+- Packages for Debian 13 and Ubuntu 24.04, attached to each release from
+  this one on: `sudo apt install ./inkwell_…deb` installs Inkwell with what
+  it needs, and `cpack` builds one from a release build.
 
 ### Fixed
 

@@ -66,6 +66,24 @@ written in C++20 with Qt 6.
 
 ## Getting started
 
+### Install on Debian or Ubuntu
+
+Each [release](https://github.com/Shezitt/inkwell/releases/latest) has a
+package for **Debian 13** and one for **Ubuntu 24.04 or newer**, which also
+suits distributions based on them, such as Linux Mint 22. Download the one for
+your system and install it with apt, which also installs the Qt libraries it
+needs:
+
+```sh
+sudo apt install ./inkwell_*~debian13_amd64.deb      # or ~ubuntu24.04
+```
+
+Inkwell then appears among your applications. A newer package installs over
+it, and `sudo apt remove inkwell` uninstalls it; your notes stay where they
+are.
+
+On other distributions, build it from source.
+
 ### Build from source
 
 You need a C++20 compiler, CMake ≥ 3.21 and Qt ≥ 6.4 (Widgets and Sql, with
@@ -112,6 +130,9 @@ To install it system-wide, with a launcher entry and icon:
 sudo cmake --install build/release
 ```
 
+To build the Debian package for your own system instead, run `cpack` in
+`build/release`.
+
 ### Where are my notes?
 
 Everything lives in a single SQLite file in your user data directory, for
@@ -151,7 +172,9 @@ v0.1 lays the foundation. Ideas for what comes next:
 - [x] Trash, instead of permanent delete
 - [x] Quick switcher (<kbd>Ctrl</kbd>+<kbd>P</kbd>) to open pages by name
 - [x] Light and dark themes, besides the system's
+- [x] Packages for Debian and Ubuntu
 - [ ] Font settings
+- [ ] AppImage, AUR and Flathub
 - [ ] Import and export (Markdown files)
 - [ ] Windows and macOS builds in CI
 

@@ -8,6 +8,7 @@
 #include "ui/PageSearch.h"
 #include "ui/PageTreeModel.h"
 #include "ui/QuickSwitcher.h"
+#include "ui/Theme.h"
 #include "ui/TrashDialog.h"
 
 #include <QAction>
@@ -31,6 +32,27 @@ class TestMainWindow : public QObject
 private:
     std::unique_ptr<TestNotebook> m_notebook;
 
+    static QAction *themeAction(const MainWindow &window, const QString &text)
+    {
+        for (QAction *action : window.findChildren<QAction *>()) {
+            if (action->isCheckable() && action->text() == text)
+                return action;
+        }
+        return nullptr;
+    }
+
+    static bool isDark(const QWidget *widget)
+    {
+        return widget->palette().color(QPalette::Base).lightness() < 100
+            && widget->palette().color(QPalette::Text).lightness() > 155;
+    }
+
+    static bool isLight(const QWidget *widget)
+    {
+        return widget->palette().color(QPalette::Base).lightness() > 200
+            && widget->palette().color(QPalette::Text).lightness() < 100;
+    }
+
     QString title(PageId id) const
     {
         for (const Page &page : m_notebook->store->pages()) {
@@ -47,7 +69,11 @@ private slots:
         QVERIFY(m_notebook->open());
     }
 
-    void cleanup() { m_notebook.reset(); }
+    void cleanup()
+    {
+        m_notebook.reset();
+        theme::apply(Theme::System); // the theme is the whole application's
+    }
 
     void restoresTabsFromSession()
     {
@@ -361,6 +387,57 @@ private slots:
         QCOMPARE(window.findChild<EditorArea *>()->editor(page)->zoom(), 150);
         QCOMPARE(window.captureSession().zoom, 150);
         QVERIFY(window.statusBar()->currentMessage().isEmpty()); // not announced at startup
+    }
+
+    void switchesTheThemeFromTheViewMenu()
+    {
+        const PageId page = m_notebook->newPage(u"text"_s);
+        SessionState state;
+        state.tabs = {{page, 0, 0}};
+        state.currentTab = 0;
+        const QPalette system = QApplication::palette();
+        const QString style = QApplication::style()->name();
+        MainWindow window(*m_notebook->store, *m_notebook->writer);
+        window.restoreSession(state);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        EditorView *editor = window.findChild<EditorArea *>()->editor(page);
+        QAction *followSystem = themeAction(window, u"Follow &System"_s);
+        QAction *light = themeAction(window, u"&Light"_s);
+        QAction *dark = themeAction(window, u"&Dark"_s);
+        QVERIFY(followSystem && light && dark);
+        QVERIFY(followSystem->isChecked());
+        QCOMPARE(window.captureSession().theme, Theme::System);
+
+        dark->trigger();
+        QVERIFY(dark->isChecked());
+        QVERIFY(!followSystem->isChecked());
+        QTRY_VERIFY(isDark(editor));
+        QTRY_VERIFY(isDark(editor->viewport()));
+        QTRY_VERIFY(window.palette().color(QPalette::Window).lightness() < 100);
+        QCOMPARE(window.captureSession().theme, Theme::Dark);
+
+        light->trigger();
+        QTRY_VERIFY(isLight(editor));
+        QTRY_VERIFY(window.palette().color(QPalette::Window).lightness() > 200);
+        QCOMPARE(window.captureSession().theme, Theme::Light);
+
+        followSystem->trigger();
+        QCOMPARE(QApplication::palette(), system);
+        QTRY_COMPARE(editor->palette().color(QPalette::Base), system.color(QPalette::Base));
+        QCOMPARE(QApplication::style()->name(), style);
+        QCOMPARE(window.captureSession().theme, Theme::System);
+    }
+
+    void restoresTheTheme()
+    {
+        SessionState state;
+        state.theme = Theme::Dark;
+        MainWindow window(*m_notebook->store, *m_notebook->writer);
+        window.restoreSession(state);
+        QVERIFY(themeAction(window, u"&Dark"_s)->isChecked());
+        QTRY_VERIFY(isDark(&window));
+        QCOMPARE(window.captureSession().theme, Theme::Dark);
     }
 
     void skipsTabsOfMissingPages()

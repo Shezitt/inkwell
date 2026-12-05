@@ -86,7 +86,10 @@ NavigationPane::NavigationPane(PageTreeModel *model, QWidget *parent)
     m_showTrash->setToolTip(tr("Restore or permanently delete what you deleted"));
 
     auto *title = new QLabel(tr("Pages"), this);
-    title->setStyleSheet(u"font-weight: 600;"_s);
+    // A font, not a style sheet: those keep their colours when the theme changes.
+    QFont titleFont = title->font();
+    titleFont.setWeight(QFont::DemiBold);
+    title->setFont(titleFont);
     auto *header = new QHBoxLayout;
     header->setContentsMargins(8, 4, 4, 4);
     header->addWidget(title, 1);

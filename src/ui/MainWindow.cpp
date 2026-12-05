@@ -7,9 +7,11 @@
 #include "PageSearch.h"
 #include "PageTreeModel.h"
 #include "QuickSwitcher.h"
+#include "Theme.h"
 #include "TrashDialog.h"
 #include "core/BackgroundWriter.h"
 
+#include <QActionGroup>
 #include <QApplication>
 #include <QCloseEvent>
 #include <QLabel>
@@ -159,6 +161,7 @@ void MainWindow::restoreSession(const SessionState &state)
     m_sidebarAction->setChecked(state.sidebarVisible);
     m_markdownAction->setChecked(state.markdownHighlighting);
     m_hideSyntaxAction->setChecked(state.hideMarkdownSyntax);
+    setTheme(state.theme);
     {
         const QSignalBlocker quietly(m_editors); // no "Zoom: …" message at startup
         m_editors->setZoom(state.zoom);
@@ -185,6 +188,7 @@ SessionState MainWindow::captureSession() const
     state.markdownHighlighting = m_markdownAction->isChecked();
     state.hideMarkdownSyntax = m_hideSyntaxAction->isChecked();
     state.zoom = m_editors->zoom();
+    state.theme = theme();
     state.windowGeometry = saveGeometry();
     state.windowState = saveState();
     state.splitterState = m_splitter->saveState();
@@ -293,6 +297,22 @@ void MainWindow::createActions()
     connect(m_markdownAction, &QAction::toggled, m_hideSyntaxAction, &QAction::setEnabled);
     connect(m_hideSyntaxAction, &QAction::toggled, m_editors, &EditorArea::setHideMarkdownSyntax);
     connect(m_hideSyntaxAction, &QAction::toggled, this, &MainWindow::scheduleSessionSave);
+
+    QMenu *themeMenu = view->addMenu(tr("&Theme"));
+    m_themeActions = new QActionGroup(this);
+    const std::pair<Theme, QString> themes[] = {{Theme::System, tr("Follow &System")},
+        {Theme::Light, tr("&Light")}, {Theme::Dark, tr("&Dark")}};
+    for (const auto &[value, text] : themes) {
+        QAction *action = themeMenu->addAction(text);
+        action->setCheckable(true);
+        action->setData(int(value));
+        m_themeActions->addAction(action);
+    }
+    m_themeActions->actions().constFirst()->setChecked(true);
+    connect(m_themeActions, &QActionGroup::triggered, this, [this](QAction *action) {
+        theme::apply(Theme(action->data().toInt()));
+        scheduleSessionSave();
+    });
     view->addSeparator();
 
     QAction *zoomIn = view->addAction(QIcon::fromTheme(u"zoom-in"_s), tr("Zoom &In"));
@@ -323,6 +343,21 @@ void MainWindow::createActions()
     QAction *aboutQt = help->addAction(tr("About &Qt"));
     aboutQt->setMenuRole(QAction::AboutQtRole);
     connect(aboutQt, &QAction::triggered, qApp, &QApplication::aboutQt);
+}
+
+void MainWindow::setTheme(Theme value)
+{
+    for (QAction *action : m_themeActions->actions()) {
+        if (Theme(action->data().toInt()) == value)
+            action->setChecked(true);
+    }
+    theme::apply(value);
+}
+
+Theme MainWindow::theme() const
+{
+    const QAction *checked = m_themeActions->checkedAction();
+    return checked ? Theme(checked->data().toInt()) : Theme::System;
 }
 
 void MainWindow::openPage(PageId id)

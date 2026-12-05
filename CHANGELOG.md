@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- View > Theme chooses the colours: Follow System, as before, or always
+  Light or always Dark, whatever the system uses. The choice is remembered.
+
 ## [0.4.0] - 2026-11-10
 
 Notes read like formatted pages while staying plain text: Markdown syntax

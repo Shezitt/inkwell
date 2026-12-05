@@ -20,6 +20,9 @@ struct TabState
     friend bool operator==(const TabState &, const TabState &) = default;
 };
 
+/// Light or dark colours, or whichever the system uses.
+enum class Theme { System, Light, Dark };
+
 /// What Inkwell restores on startup: tabs, the sidebar and the window layout.
 struct SessionState
 {
@@ -30,6 +33,7 @@ struct SessionState
     bool markdownHighlighting = true;
     bool hideMarkdownSyntax = true; ///< outside the line being edited
     int zoom = 100; ///< editor text size, in percent
+    Theme theme = Theme::System;
     QByteArray windowGeometry; ///< QWidget::saveGeometry()
     QByteArray windowState; ///< QMainWindow::saveState()
     QByteArray splitterState; ///< QSplitter::saveState()

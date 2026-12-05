@@ -7,6 +7,7 @@
 #include <QMainWindow>
 
 class QAction;
+class QActionGroup;
 class QLabel;
 class QSplitter;
 class QTimer;
@@ -48,6 +49,8 @@ private:
     void updateWindowTitle();
     void updateSaveStatus();
     void scheduleSessionSave();
+    void setTheme(Theme theme);
+    [[nodiscard]] Theme theme() const;
     void showError(const QString &message);
     void showAbout();
 
@@ -64,6 +67,7 @@ private:
     QAction *m_sidebarAction = nullptr;
     QAction *m_markdownAction = nullptr;
     QAction *m_hideSyntaxAction = nullptr;
+    QActionGroup *m_themeActions = nullptr;
     QTimer *m_sessionTimer;
     bool m_saveFailing = false;
 };

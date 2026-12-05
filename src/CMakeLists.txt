@@ -28,6 +28,7 @@ add_library(
   ui/PageTreeModel.cpp
   ui/QuickSwitcher.cpp
   ui/SearchPopup.cpp
+  ui/Theme.cpp
   ui/TrashDialog.cpp)
 target_link_libraries(
   inkwell_ui

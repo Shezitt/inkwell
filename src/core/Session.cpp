@@ -21,6 +21,7 @@ const QString kSidebarVisible = u"sidebar_visible"_s;
 const QString kMarkdownHighlighting = u"markdown_highlighting"_s;
 const QString kHideMarkdownSyntax = u"hide_markdown_syntax"_s;
 const QString kZoom = u"zoom"_s;
+const QString kTheme = u"theme"_s;
 const QString kWindowGeometry = u"window_geometry"_s;
 const QString kWindowState = u"window_state"_s;
 const QString kSplitterState = u"splitter_state"_s;
@@ -45,6 +46,29 @@ QList<FolderId> splitIds(const QString &text)
             ids.append(id);
     }
     return ids;
+}
+
+// Stored by name, so the values never depend on the enum's order.
+QString themeName(Theme theme)
+{
+    switch (theme) {
+    case Theme::Light:
+        return u"light"_s;
+    case Theme::Dark:
+        return u"dark"_s;
+    case Theme::System:
+        break;
+    }
+    return u"system"_s;
+}
+
+Theme themeFromName(const QString &name)
+{
+    if (name == u"light")
+        return Theme::Light;
+    if (name == u"dark")
+        return Theme::Dark;
+    return Theme::System;
 }
 
 } // namespace
@@ -80,6 +104,7 @@ SessionState load(Database &db)
     state.markdownHighlighting = values.value(kMarkdownHighlighting, true).toBool();
     state.hideMarkdownSyntax = values.value(kHideMarkdownSyntax, true).toBool();
     state.zoom = values.value(kZoom, 100).toInt();
+    state.theme = themeFromName(values.value(kTheme).toString());
     state.windowGeometry = values.value(kWindowGeometry).toByteArray();
     state.windowState = values.value(kWindowState).toByteArray();
     state.splitterState = values.value(kSplitterState).toByteArray();
@@ -121,8 +146,8 @@ bool save(Database &db, const SessionState &state)
         && put(kSidebarVisible, state.sidebarVisible)
         && put(kMarkdownHighlighting, state.markdownHighlighting)
         && put(kHideMarkdownSyntax, state.hideMarkdownSyntax) && put(kZoom, state.zoom)
-        && put(kWindowGeometry, state.windowGeometry) && put(kWindowState, state.windowState)
-        && put(kSplitterState, state.splitterState);
+        && put(kTheme, themeName(state.theme)) && put(kWindowGeometry, state.windowGeometry)
+        && put(kWindowState, state.windowState) && put(kSplitterState, state.splitterState);
     return ok && tx.commit();
 }
 

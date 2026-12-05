@@ -96,7 +96,9 @@ MainWindow::MainWindow(NoteStore &store, BackgroundWriter &writer, QWidget *pare
         statusBar()->showMessage(tr("Moved “%1” to the Trash").arg(name), kStatusMessageMs);
     });
     connect(m_editors, &EditorArea::currentPageChanged, this, [this](PageId id) {
-        m_navigation->revealPage(id);
+        // Reopened tabs would expand the folders the user had collapsed.
+        if (!m_restoring)
+            m_navigation->revealPage(id);
         updateWindowTitle();
     });
     connect(m_editors, &EditorArea::errorOccurred, this, &MainWindow::showError);
@@ -168,6 +170,7 @@ void MainWindow::restoreSession(const SessionState &state)
     }
     m_navigation->setExpandedFolders(state.expandedFolders);
 
+    m_restoring = true;
     for (const TabState &tab : state.tabs) {
         if (!m_model->pageIndex(tab.page).isValid())
             continue;
@@ -176,6 +179,8 @@ void MainWindow::restoreSession(const SessionState &state)
     }
     if (state.currentTab >= 0)
         m_editors->setCurrentIndex(state.currentTab);
+    m_restoring = false;
+    m_navigation->selectPage(m_editors->currentPage());
 }
 
 SessionState MainWindow::captureSession() const

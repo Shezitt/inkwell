@@ -12,6 +12,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - View > Theme chooses the colours: Follow System, as before, or always
   Light or always Dark, whatever the system uses. The choice is remembered.
 
+### Fixed
+
+- Folders collapsed in the sidebar stay collapsed when Inkwell starts again.
+  Before, every folder holding a page open in a tab was expanded again.
+
 ## [0.4.0] - 2026-11-10
 
 Notes read like formatted pages while staying plain text: Markdown syntax

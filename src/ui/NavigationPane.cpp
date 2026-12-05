@@ -166,6 +166,19 @@ void NavigationPane::revealPage(PageId id)
     m_view->scrollTo(index);
 }
 
+void NavigationPane::selectPage(PageId id)
+{
+    const QModelIndex index = m_model->pageIndex(id);
+    if (!index.isValid())
+        return;
+    // A new current index is scrolled to, and QTreeView scrolls to an item
+    // by expanding the folders above it.
+    const bool autoScroll = m_view->hasAutoScroll();
+    m_view->setAutoScroll(false);
+    m_view->selectionModel()->setCurrentIndex(index, QItemSelectionModel::ClearAndSelect);
+    m_view->setAutoScroll(autoScroll);
+}
+
 void NavigationPane::renamePage(PageId id)
 {
     const QModelIndex index = m_model->pageIndex(id);

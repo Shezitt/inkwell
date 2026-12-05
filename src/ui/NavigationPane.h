@@ -29,6 +29,8 @@ public:
 
     /// Selects @p id in the tree, expanding its folders, without emitting pageActivated().
     void revealPage(PageId id);
+    /// Selects @p id in the tree as is: inside a collapsed folder it stays hidden.
+    void selectPage(PageId id);
     /// Reveals page @p id and starts renaming it; pageNamed() follows.
     void renamePage(PageId id);
 

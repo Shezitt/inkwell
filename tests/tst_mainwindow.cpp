@@ -96,6 +96,38 @@ private slots:
         QVERIFY(!captured.windowGeometry.isEmpty());
     }
 
+    void keepsCollapsedFoldersOfOpenTabsCollapsed()
+    {
+        // Notes/a and Other/Inner/b, both open in tabs, b current.
+        NoteStore &store = *m_notebook->store;
+        const PageId a = m_notebook->newPage(u"a"_s);
+        const FolderId other = store.createFolder(kNoFolder, u"Other"_s)->id;
+        const FolderId inner = store.createFolder(other, u"Inner"_s)->id;
+        const PageId b = store.createPage(inner, u"b"_s)->id;
+
+        SessionState state;
+        state.tabs = {{a, 0, 0}, {b, 0, 0}};
+        state.currentTab = 1;
+        state.expandedFolders = {other}; // Notes and Inner were collapsed
+        MainWindow window(*m_notebook->store, *m_notebook->writer);
+        window.restoreSession(state);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+        auto *navigation = window.findChild<NavigationPane *>();
+        auto *model = window.findChild<PageTreeModel *>();
+        auto *tree = window.findChild<QTreeView *>();
+        QCOMPARE(navigation->expandedFolders(), QList<FolderId> {other});
+        QCOMPARE(window.captureSession().expandedFolders, QList<FolderId> {other});
+        // The open page is still the one selected, inside its collapsed folder.
+        QCOMPARE(tree->currentIndex(), model->pageIndex(b));
+
+        // Switching tabs afterwards still shows where the page is.
+        window.findChild<EditorArea *>()->setCurrentIndex(0);
+        QVERIFY(tree->isExpanded(model->folderIndex(m_notebook->folder)));
+        QCOMPARE(tree->currentIndex(), model->pageIndex(a));
+    }
+
     void showsExistingFoldersAndPagesOnStartup()
     {
         // Everything already exists when the window is built, as on every

@@ -70,6 +70,7 @@ private:
     QActionGroup *m_themeActions = nullptr;
     QTimer *m_sessionTimer;
     bool m_saveFailing = false;
+    bool m_restoring = false; ///< reopening the tabs of the last session
 };
 
 } // namespace inkwell

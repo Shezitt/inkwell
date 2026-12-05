@@ -49,6 +49,7 @@ private slots:
         QVERIFY(state.markdownHighlighting);
         QVERIFY(state.hideMarkdownSyntax);
         QCOMPARE(state.zoom, 100);
+        QCOMPARE(state.theme, Theme::System);
         QCOMPARE(state.currentTab, -1);
     }
 
@@ -62,12 +63,37 @@ private slots:
         state.markdownHighlighting = false;
         state.hideMarkdownSyntax = false;
         state.zoom = 150;
+        state.theme = Theme::Dark;
         state.windowGeometry = QByteArray("\x01\x02\x00\x03", 4);
         state.windowState = "state";
         state.splitterState = "splitter";
 
         QVERIFY(session::save(*m_db, state));
         QCOMPARE(session::load(*m_db), state);
+    }
+
+    void roundTripsEachTheme_data()
+    {
+        QTest::addColumn<Theme>("theme");
+        QTest::newRow("system") << Theme::System;
+        QTest::newRow("light") << Theme::Light;
+        QTest::newRow("dark") << Theme::Dark;
+    }
+
+    void roundTripsEachTheme()
+    {
+        QFETCH(Theme, theme);
+        SessionState state;
+        state.theme = theme;
+        QVERIFY(session::save(*m_db, state));
+        QCOMPARE(session::load(*m_db).theme, theme);
+    }
+
+    void unknownThemeFollowsTheSystem()
+    {
+        // A value written by a newer version this one does not know.
+        QVERIFY(m_db->exec(u"INSERT INTO session_values (key, value) VALUES ('theme', 'sepia')"_s));
+        QCOMPARE(session::load(*m_db).theme, Theme::System);
     }
 
     void saveReplacesPreviousSession()

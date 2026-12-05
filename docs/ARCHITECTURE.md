@@ -45,6 +45,7 @@ a GUI and leaves the door open to other front ends.
 | `ui/QuickSwitcher`         | Ctrl+P: open a page by (fuzzy) name                                |
 | `ui/PageSearch`            | Ctrl+Shift+F: full-text search, with snippets                      |
 | `ui/TrashDialog`           | Restores or permanently deletes what is in the trash               |
+| `ui/Theme`                 | Light and dark palettes; applies the chosen theme to the app       |
 | `ui/MainWindow`            | Wires everything together; session save/restore; status bar        |
 | `app/TerminationSignals`   | Turns SIGTERM/SIGINT/SIGHUP into a graceful, saving shutdown       |
 

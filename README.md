@@ -35,6 +35,8 @@ written in C++20 with Qt 6.
   and <kbd>Ctrl</kbd>+<kbd>-</kbd>, or <kbd>Ctrl</kbd> and the mouse wheel, in
   all tabs at once; <kbd>Ctrl</kbd>+<kbd>0</kbd> resets it. Inkwell remembers
   the size.
+- **Light or dark.** Inkwell follows your system's colours, or stays light or
+  dark if you choose so under View > Theme.
 - **Markdown, formatted as you type.** Headings, **bold**, *italic*, `code`,
   lists, task lists, quotes and links are styled in colours that follow your
   theme. The syntax, such as `**` or a link's URL, shows only on the line
@@ -148,7 +150,8 @@ v0.1 lays the foundation. Ideas for what comes next:
 - [x] <kbd>Ctrl</kbd>+click to open links
 - [x] Trash, instead of permanent delete
 - [x] Quick switcher (<kbd>Ctrl</kbd>+<kbd>P</kbd>) to open pages by name
-- [ ] Dark theme and font settings
+- [x] Light and dark themes, besides the system's
+- [ ] Font settings
 - [ ] Import and export (Markdown files)
 - [ ] Windows and macOS builds in CI
 

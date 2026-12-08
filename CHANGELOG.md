@@ -21,6 +21,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   shows instead while the cursor is on it. Images no page shows any more are
   deleted the next time Inkwell starts. The notebook is upgraded for images
   on the first start; earlier versions then refuse to open it.
+- A click selects an image. Drag the handle at its corner to resize it;
+  the width is kept in its line, as `![|300](attachment:…)`. Delete removes
+  it, Ctrl+C copies it, and a double-click edits its Markdown. Its context
+  menu fits it to the width of the text, restores its own size, copies it,
+  saves it to a file or deletes it.
 
 ### Fixed
 

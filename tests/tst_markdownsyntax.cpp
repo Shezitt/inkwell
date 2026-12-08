@@ -279,6 +279,23 @@ private slots:
             320);
     }
 
+    void changesTheWidthOfAnImage()
+    {
+        const QString name = u"(attachment:0123456789abcdef.png)"_s;
+        const auto width
+            = [](const QString &line, int w) { return withImageWidth(line, LineState::Normal, w); };
+        QCOMPARE(width(u"![]"_s + name, 300), u"![|300]"_s + name);
+        QCOMPARE(width(u"![|300]"_s + name, 120), u"![|120]"_s + name);
+        QCOMPARE(width(u"![|300]"_s + name, 0), u"![]"_s + name);
+        QCOMPARE(width(u"  ![a diagram|300]"_s + name + u" "_s, 50),
+            u"  ![a diagram|50]"_s + name + u" "_s);
+        QCOMPARE(width(u"![a | b]"_s + name, 0), u"![a | b]"_s + name);
+        QCOMPARE(width(u"![a | b]"_s + name, 7), u"![a | b|7]"_s + name);
+        QCOMPARE(width(u"text"_s, 30), u"text"_s); // no image
+        const QString inCode = u"![]"_s + name;
+        QCOMPARE(withImageWidth(inCode, LineState::InBacktickFence, 30), inCode);
+    }
+
     void linkUrl_data()
     {
         QTest::addColumn<QString>("target");

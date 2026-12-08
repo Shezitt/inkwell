@@ -9,15 +9,20 @@
 #include <QApplication>
 #include <QBuffer>
 #include <QClipboard>
+#include <QContextMenuEvent>
 #include <QImage>
+#include <QMenu>
 #include <QMimeData>
+#include <QMouseEvent>
 #include <QRegularExpression>
 #include <QScrollBar>
 #include <QSignalSpy>
+#include <QStyleHints>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTextBlock>
 #include <QTextLayout>
+#include <QTimer>
 #include <QUrl>
 
 #include <memory>
@@ -58,6 +63,52 @@ QStringList imageNames(const QString &text)
     return markdown::attachmentNames(text);
 }
 
+/// Sends a mouse event to @p editor's viewport, with exact buttons and no
+/// modifiers, which QTest's helpers do not all keep.
+void mouse(EditorView &editor, QEvent::Type type, const QPointF &point, Qt::MouseButton button,
+    Qt::MouseButtons buttons)
+{
+    QWidget *viewport = editor.viewport();
+    QMouseEvent event(type, point, viewport->mapToGlobal(point), button, buttons, Qt::NoModifier);
+    QApplication::sendEvent(viewport, &event);
+}
+
+void click(EditorView &editor, const QPointF &point)
+{
+    mouse(editor, QEvent::MouseButtonPress, point, Qt::LeftButton, Qt::LeftButton);
+    mouse(editor, QEvent::MouseButtonRelease, point, Qt::LeftButton, Qt::NoButton);
+}
+
+/// Drags from @p from to @p to with the left button.
+void drag(EditorView &editor, const QPointF &from, const QPointF &to)
+{
+    mouse(editor, QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton);
+    mouse(editor, QEvent::MouseMove, (from + to) / 2, Qt::NoButton, Qt::LeftButton);
+    mouse(editor, QEvent::MouseMove, to, Qt::NoButton, Qt::LeftButton);
+    mouse(editor, QEvent::MouseButtonRelease, to, Qt::LeftButton, Qt::NoButton);
+}
+
+/// Triggers the action named @p text of the context menu at @p point.
+void chooseFromContextMenu(EditorView &editor, const QPointF &point, const QString &text)
+{
+    QTimer::singleShot(0, &editor, [text] {
+        auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+        QVERIFY(menu);
+        for (QAction *action : menu->actions()) {
+            if (action->text() == text) {
+                menu->close();
+                action->trigger();
+                return;
+            }
+        }
+        menu->close();
+        QFAIL("no such action");
+    });
+    QContextMenuEvent event(
+        QContextMenuEvent::Mouse, point.toPoint(), editor.viewport()->mapToGlobal(point.toPoint()));
+    QApplication::sendEvent(editor.viewport(), &event);
+}
+
 /// How tall line @p number of @p editor is laid out.
 qreal lineHeight(EditorView &editor, int number)
 {
@@ -69,6 +120,17 @@ qreal lineHeight(EditorView &editor, int number)
 }
 
 } // namespace
+
+/// Where the image of line @p number of @p editor is drawn.
+QRectF imageRect(EditorView &editor, int number)
+{
+    const QTextBlock block = editor.document()->findBlockByNumber(number);
+    std::ignore = lineHeight(editor, number);
+    const auto image = markdown::imageLine(block.text(), markdown::LineState::Normal)
+                           .value_or(markdown::Image());
+    return QRectF(editor.cursorRect(QTextCursor(block)).topLeft() + QPointF(0, kMargin),
+        editor.imageDisplaySize(image));
+}
 
 class TestImages : public QObject
 {
@@ -327,6 +389,211 @@ private slots:
         QVERIFY(lineHeight(*shown, 1) > lineHeight(*shown, 0));
         shown->setHideMarkdownSyntax(false); // the syntax shows, so does the line
         QCOMPARE(lineHeight(*shown, 1), lineHeight(*shown, 0));
+    }
+
+    void selectsAnImageWithAClick()
+    {
+        const QString name = stored(filled(400, 200, Qt::red));
+        const QString body = u"text\n![](attachment:%1)\nmore"_s.arg(name);
+        auto view = editor(body);
+        const QRectF image = imageRect(*view, 1);
+        QVERIFY(!view->selectedImage().isValid());
+
+        click(*view, image.center());
+        QCOMPARE(view->selectedImage().blockNumber(), 1);
+        // The cursor stays, so the image does not turn into its Markdown.
+        QCOMPARE(view->textCursor().position(), 0);
+        QTest::qWait(QApplication::styleHints()->mouseDoubleClickInterval() + 50);
+        QCOMPARE(lineHeight(*view, 1), image.height() + 2 * kMargin);
+
+        // Escape, or a click elsewhere, lets go of it.
+        QTest::keyClick(view->viewport(), Qt::Key_Escape);
+        QVERIFY(!view->selectedImage().isValid());
+        click(*view, image.center());
+        click(*view, imageRect(*view, 1).bottomRight() + QPointF(-1, 30));
+        QVERIFY(!view->selectedImage().isValid());
+
+        // Typing goes to the cursor, and lets go of the image.
+        view->setTextCursor(QTextCursor(view->document()));
+        click(*view, image.center());
+        QTest::keyClicks(view->viewport(), u"x"_s);
+        QVERIFY(!view->selectedImage().isValid());
+        QCOMPARE(view->toPlainText(), u"x"_s + body);
+    }
+
+    void deletesTheSelectedImage()
+    {
+        const QString name = stored(filled(400, 200, Qt::red));
+        const QString body = u"text\n![](attachment:%1)\nmore"_s.arg(name);
+        auto view = editor(body);
+        click(*view, imageRect(*view, 1).center());
+        QTest::keyClick(view->viewport(), Qt::Key_Delete);
+        QCOMPARE(view->toPlainText(), u"text\nmore"_s);
+        QVERIFY(!view->selectedImage().isValid());
+        view->undo();
+        QCOMPARE(view->toPlainText(), body);
+
+        // The last line goes with the line break before it.
+        auto last = editor(u"text\n![](attachment:%1)"_s.arg(name));
+        click(*last, imageRect(*last, 1).center());
+        QTest::keyClick(last->viewport(), Qt::Key_Backspace);
+        QCOMPARE(last->toPlainText(), u"text"_s);
+    }
+
+    void resizesAnImageByDraggingItsHandle()
+    {
+        const QString name = stored(filled(400, 200, Qt::red));
+        auto view = editor(u"text\n![](attachment:%1)"_s.arg(name));
+        const QRectF image = imageRect(*view, 1);
+        const QPointF handle = image.bottomRight() - QPointF(4, 4);
+
+        // Nothing to drag until the image is selected.
+        drag(*view, handle, handle - QPointF(200, 0));
+        QCOMPARE(view->toPlainText(), u"text\n![](attachment:%1)"_s.arg(name));
+
+        // The text changes once, when the handle is let go.
+        mouse(*view, QEvent::MouseButtonPress, handle, Qt::LeftButton, Qt::LeftButton);
+        mouse(*view, QEvent::MouseMove, QPointF(image.left() + 150, handle.y()), Qt::NoButton,
+            Qt::LeftButton);
+        QCOMPARE(view->toPlainText(), u"text\n![](attachment:%1)"_s.arg(name));
+        mouse(*view, QEvent::MouseMove, QPointF(image.left() + 100, handle.y()), Qt::NoButton,
+            Qt::LeftButton);
+        mouse(*view, QEvent::MouseButtonRelease, QPointF(image.left() + 100, handle.y()),
+            Qt::LeftButton, Qt::NoButton);
+        QCOMPARE(view->toPlainText(), u"text\n![|100](attachment:%1)"_s.arg(name));
+        QCOMPARE(lineHeight(*view, 1), 50.0 + 2 * kMargin);
+        QCOMPARE(view->selectedImage().blockNumber(), 1); // still selected, to go on
+        view->undo();
+        QCOMPARE(view->toPlainText(), u"text\n![](attachment:%1)"_s.arg(name));
+        // Like any undo, it went to the change: its Markdown shows.
+        QCOMPARE(view->textCursor().blockNumber(), 1);
+        QVERIFY(!view->selectedImage().isValid());
+        view->setTextCursor(QTextCursor(view->document()));
+
+        // Widths are written as at 100% zoom, and never wider than the text.
+        view->setZoom(200);
+        click(*view, imageRect(*view, 1).center());
+        const QRectF zoomed = imageRect(*view, 1);
+        drag(*view, zoomed.bottomRight() - QPointF(4, 4),
+            QPointF(zoomed.left() + 100, zoomed.bottom()));
+        QCOMPARE(view->toPlainText(), u"text\n![|50](attachment:%1)"_s.arg(name));
+        view->setZoom(100);
+        click(*view, imageRect(*view, 1).center());
+        const QRectF small = imageRect(*view, 1);
+        drag(*view, small.bottomRight() - QPointF(4, 4), QPointF(5000, small.bottom()));
+        const markdown::Image wide = *markdown::imageLine(
+            view->document()->findBlockByNumber(1).text(), markdown::LineState::Normal);
+        QVERIFY(wide.width > 50);
+        QCOMPARE(view->imageDisplaySize(wide).width(), wide.width);
+        QCOMPARE(imageRect(*view, 1).right(), small.left() + wide.width);
+        QVERIFY(imageRect(*view, 1).right() <= view->viewport()->width());
+    }
+
+    void showsWhereAnImageCanBeResized()
+    {
+        const QString name = stored(filled(400, 200, Qt::red));
+        auto view = editor(u"text\n![](attachment:%1)"_s.arg(name));
+        const QRectF image = imageRect(*view, 1);
+        const QPointF handle = image.bottomRight() - QPointF(4, 4);
+        mouse(*view, QEvent::MouseMove, handle, Qt::NoButton, Qt::NoButton);
+        QCOMPARE(view->viewport()->cursor().shape(), Qt::ArrowCursor); // not selected yet
+        click(*view, image.center());
+        mouse(*view, QEvent::MouseMove, handle, Qt::NoButton, Qt::NoButton);
+        QCOMPARE(view->viewport()->cursor().shape(), Qt::SizeFDiagCursor);
+        mouse(*view, QEvent::MouseMove, QPointF(10, 5), Qt::NoButton, Qt::NoButton);
+        QCOMPARE(view->viewport()->cursor().shape(), Qt::IBeamCursor);
+    }
+
+    void editsTheMarkdownOfAnImageOnDoubleClick()
+    {
+        const QString name = stored(filled(400, 200, Qt::red));
+        auto view = editor(u"text\n![](attachment:%1)"_s.arg(name));
+        const QPointF centre = imageRect(*view, 1).center();
+        click(*view, centre);
+        mouse(*view, QEvent::MouseButtonDblClick, centre, Qt::LeftButton, Qt::LeftButton);
+        mouse(*view, QEvent::MouseButtonRelease, centre, Qt::LeftButton, Qt::NoButton);
+        QCOMPARE(view->textCursor().blockNumber(), 1);
+        QVERIFY(view->textCursor().atBlockEnd());
+        QVERIFY(!view->selectedImage().isValid());
+        QCOMPARE(lineHeight(*view, 1), lineHeight(*view, 0)); // its Markdown shows
+    }
+
+    void offersImageActionsInTheContextMenu()
+    {
+        const QString name = stored(filled(400, 200, Qt::red));
+        auto view = editor(u"text\n![|100](attachment:%1)\nmore"_s.arg(name));
+        chooseFromContextMenu(*view, imageRect(*view, 1).center(), u"&Original Size"_s);
+        QCOMPARE(view->toPlainText(), u"text\n![](attachment:%1)\nmore"_s.arg(name));
+        // Already at its own size.
+        QStringList enabled;
+        QTimer::singleShot(0, view.get(), [&enabled] {
+            if (auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget())) {
+                for (QAction *action : menu->actions())
+                    if (action->isEnabled() && !action->isSeparator())
+                        enabled << action->text();
+                menu->close();
+            }
+        });
+        const QPoint centre = imageRect(*view, 1).center().toPoint();
+        QContextMenuEvent again(
+            QContextMenuEvent::Mouse, centre, view->viewport()->mapToGlobal(centre));
+        QApplication::sendEvent(view->viewport(), &again);
+        QCOMPARE(enabled,
+            QStringList(
+                {u"&Fit to Width"_s, u"&Copy Image"_s, u"&Save Image As…"_s, u"&Delete Image"_s}));
+
+        view->resize(400, 500);
+        chooseFromContextMenu(*view, imageRect(*view, 1).center(), u"&Fit to Width"_s);
+        const markdown::Image fitted = *markdown::imageLine(
+            view->document()->findBlockByNumber(1).text(), markdown::LineState::Normal);
+        QVERIFY(fitted.width > 0 && fitted.width < 400);
+        QCOMPARE(view->imageDisplaySize(fitted).width(), fitted.width);
+
+        QApplication::clipboard()->clear();
+        chooseFromContextMenu(*view, imageRect(*view, 1).center(), u"&Copy Image"_s);
+        const QMimeData *copied = QApplication::clipboard()->mimeData();
+        QVERIFY(copied);
+        QCOMPARE(copied->data(u"image/png"_s), m_notebook->store->attachmentData(name).value());
+        QCOMPARE(qvariant_cast<QImage>(copied->imageData()).size(), QSize(400, 200));
+
+        chooseFromContextMenu(*view, imageRect(*view, 1).center(), u"&Delete Image"_s);
+        QCOMPARE(view->toPlainText(), u"text\nmore"_s);
+
+        // Elsewhere, the text's own menu.
+        QTimer::singleShot(0, view.get(), [] {
+            auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+            QVERIFY(menu);
+            QVERIFY(!menu->actions().isEmpty());
+            for (QAction *action : menu->actions())
+                QVERIFY(!action->text().contains(u"Image"_s));
+            menu->close();
+        });
+        QContextMenuEvent event(
+            QContextMenuEvent::Mouse, QPoint(30, 8), view->viewport()->mapToGlobal(QPoint(30, 8)));
+        QApplication::sendEvent(view->viewport(), &event);
+    }
+
+    void copiesTheSelectedImage()
+    {
+        const QImage blue = filled(8, 4, Qt::blue);
+        const QString name = m_images->add(blue);
+        QCOMPARE(
+            QImage::fromData(m_images->imageData(name)).size(), QSize(8, 4)); // not on disk yet
+        QVERIFY(m_notebook->writer->flush(5000));
+        QCOMPARE(m_images->imageData(name), m_notebook->store->attachmentData(name).value());
+        QVERIFY(m_images->imageData(u"0123456789abcdef.png"_s).isEmpty());
+
+        auto view = editor(u"![](attachment:%1)\ntext"_s.arg(name));
+        QTextCursor cursor = view->textCursor();
+        cursor.movePosition(QTextCursor::End);
+        view->setTextCursor(cursor);
+        QApplication::clipboard()->clear();
+        click(*view, imageRect(*view, 0).center());
+        QTest::keyClick(view->viewport(), Qt::Key_C, Qt::ControlModifier);
+        QCOMPARE(qvariant_cast<QImage>(QApplication::clipboard()->mimeData()->imageData())
+                     .pixelColor(1, 1),
+            QColor(Qt::blue));
+        QCOMPARE(view->toPlainText(), u"![](attachment:%1)\ntext"_s.arg(name));
     }
 
     void readsImagesOffTheMainThreadAtTheSizeShown()

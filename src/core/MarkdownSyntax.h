@@ -117,6 +117,11 @@ enum class LineState { Normal = 0, InBacktickFence = 1, InTildeFence = 2 };
 /// from spaces around it, and it is not inside a fenced code block.
 [[nodiscard]] std::optional<Image> imageLine(QStringView line, LineState previous);
 
+/// @p line, which shows an image (see imageLine()), with the image shown
+/// @p width pixels wide instead, or at its own width for 0. The alt text and
+/// everything around the image stay. Unchanged if @p line shows no image.
+[[nodiscard]] QString withImageWidth(QStringView line, LineState previous, int width);
+
 /// The names of all stored images that @p text refers to, wherever they
 /// appear, in order and with repeats.
 [[nodiscard]] QStringList attachmentNames(QStringView text);

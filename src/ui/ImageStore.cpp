@@ -95,6 +95,7 @@ private:
 
 ImageStore::ImageStore(NoteStore &store, BackgroundWriter &writer, QObject *parent)
     : QObject(parent)
+    , m_store(store)
     , m_writer(writer)
     , m_pixmaps(kPixmapBudgetKiB)
     , m_thread(new QThread(this))
@@ -178,6 +179,22 @@ QString ImageStore::remember(const QString &extension, const QSize &size)
     } while (m_sizes.contains(name));
     m_sizes.insert(name, size);
     return name;
+}
+
+QByteArray ImageStore::imageData(const QString &name) const
+{
+    if (const auto unsaved = m_unsaved.constFind(name); unsaved != m_unsaved.cend()) {
+        if (!unsaved->data.isEmpty())
+            return unsaved->data;
+        QByteArray png;
+        QBuffer buffer(&png);
+        buffer.open(QIODevice::WriteOnly);
+        unsaved->image.save(&buffer, "PNG");
+        return png;
+    }
+    if (!m_sizes.contains(name))
+        return {};
+    return m_store.attachmentData(name).value_or(QByteArray());
 }
 
 QPixmap ImageStore::pixmap(const QString &name, const QSize &size)

@@ -6,18 +6,26 @@
 #include "core/AutosaveTimer.h"
 #include "core/BackgroundWriter.h"
 
+#include <QClipboard>
+#include <QContextMenuEvent>
 #include <QCursor>
 #include <QDesktopServices>
+#include <QDir>
 #include <QFile>
+#include <QFileDialog>
+#include <QFileInfo>
 #include <QFontMetricsF>
 #include <QGuiApplication>
 #include <QHelpEvent>
 #include <QImageReader>
 #include <QKeyEvent>
+#include <QMenu>
+#include <QMessageBox>
 #include <QMimeData>
 #include <QMouseEvent>
 #include <QPaintEvent>
 #include <QPainter>
+#include <QSaveFile>
 #include <QScrollBar>
 #include <QStyle>
 #include <QStyleHints>
@@ -62,6 +70,22 @@ QString foldForMatching(QStringView text)
     }
     return folded;
 }
+
+/// The handle at the bottom right corner of a selected image, which resizes it.
+QRectF resizeHandle(const QRectF &image)
+{
+    constexpr qreal kSide = 10;
+    return QRectF(image.right() - kSide, image.bottom() - kSide, kSide, kSide);
+}
+
+/// Where a press grabs the handle: a little more, as it is small.
+QRectF resizeHandleGrip(const QRectF &image)
+{
+    return resizeHandle(image).adjusted(-4, -4, 4, 4);
+}
+
+/// The smallest width an image can be dragged to.
+constexpr qreal kMinImageWidth = 16;
 
 /// Where a symbol goes, in the coordinates of the block's origin.
 struct SymbolGeometry
@@ -296,6 +320,24 @@ void EditorView::focusOutEvent(QFocusEvent *event)
 
 void EditorView::keyPressEvent(QKeyEvent *event)
 {
+    if (const auto selected = shownImage(selectedImage())) {
+        if (event->key() == Qt::Key_Delete || event->key() == Qt::Key_Backspace) {
+            deleteImage(selected->block);
+            return;
+        }
+        if (event->matches(QKeySequence::Copy)) {
+            copyImage(selected->image);
+            return;
+        }
+        if (event->key() == Qt::Key_Escape) {
+            selectImage({});
+            return;
+        }
+        // Anything else goes to the text, at the cursor.
+        if (event->key() != Qt::Key_Control && event->key() != Qt::Key_Shift
+            && event->key() != Qt::Key_Alt && event->key() != Qt::Key_Meta)
+            selectImage({});
+    }
     QPlainTextEdit::keyPressEvent(event);
     // Whether a key event's modifiers include the key itself depends on the
     // platform.
@@ -321,6 +363,24 @@ void EditorView::mousePressEvent(QMouseEvent *event)
     // moves the cursor on the release.
     if (event->button() == Qt::LeftButton && toggleTaskAt(event->position().toPoint()))
         return;
+    // A press on the handle of the selected image starts resizing it, and one
+    // on an image selects it, leaving the cursor where it is: in its line,
+    // the cursor would show its Markdown instead.
+    if (event->button() == Qt::LeftButton || event->button() == Qt::RightButton) {
+        const QPoint point = event->position().toPoint();
+        const auto selected = shownImage(selectedImage());
+        if (event->button() == Qt::LeftButton && selected
+            && resizeHandleGrip(selected->rect).contains(point)) {
+            m_resizeWidth = selected->rect.width();
+            return;
+        }
+        if (const auto hit = imageAt(point)) {
+            selectImage(hit->block);
+            setFocus(Qt::MouseFocusReason);
+            return;
+        }
+        selectImage({});
+    }
     // Revealing the syntax moves the text. While the button is down, that
     // would move it under the pointer, which then selects text. After a
     // click, it would move the word a double-click is meant to select. So
@@ -336,6 +396,16 @@ void EditorView::mouseDoubleClickEvent(QMouseEvent *event)
     if (event->button() == Qt::LeftButton && event->modifiers().testFlag(Qt::ControlModifier)
         && linkAt(event->position().toPoint()).isValid())
         return;
+    // A double-click on an image goes to its line, to edit its Markdown.
+    if (event->button() == Qt::LeftButton) {
+        if (const auto hit = imageAt(event->position().toPoint())) {
+            selectImage({});
+            QTextCursor cursor(hit->block);
+            cursor.movePosition(QTextCursor::EndOfBlock);
+            setTextCursor(cursor);
+            return;
+        }
+    }
     // The second click of a double-click toggles the task again, as with
     // any checkbox.
     if (event->button() == Qt::LeftButton && toggleTaskAt(event->position().toPoint()))
@@ -347,6 +417,15 @@ void EditorView::mouseDoubleClickEvent(QMouseEvent *event)
 
 void EditorView::mouseMoveEvent(QMouseEvent *event)
 {
+    if (m_resizeWidth) {
+        if (const auto selected = shownImage(selectedImage())) {
+            const qreal right = event->position().x();
+            m_resizeWidth = std::clamp(right - selected->rect.left(), kMinImageWidth,
+                std::max(kMinImageWidth, qreal(textWidth())));
+            viewport()->update();
+        }
+        return;
+    }
     QPlainTextEdit::mouseMoveEvent(event);
     if (event->buttons() == Qt::NoButton)
         updatePointer(
@@ -355,6 +434,13 @@ void EditorView::mouseMoveEvent(QMouseEvent *event)
 
 void EditorView::mouseReleaseEvent(QMouseEvent *event)
 {
+    if (m_resizeWidth && event->button() == Qt::LeftButton) {
+        const qreal width = *std::exchange(m_resizeWidth, std::nullopt);
+        if (const QTextBlock block = selectedImage(); block.isValid())
+            setImageWidth(block, widthAtNormalZoom(width));
+        viewport()->update();
+        return;
+    }
     QPlainTextEdit::mouseReleaseEvent(event);
     if (event->button() == Qt::LeftButton && m_mouseSelecting) {
         m_mouseSelecting = false;
@@ -454,16 +540,155 @@ void EditorView::relayoutImages()
     }
 }
 
-void EditorView::paintImage(QPainter &painter, const QTextBlock &block, const QRectF &line)
+std::optional<EditorView::ShownImage> EditorView::shownImage(const QTextBlock &block) const
 {
+    // Only where the highlighter hid the line for it.
+    const QList<markdown::Span> symbols
+        = m_images ? m_highlighter->symbols(block) : QList<markdown::Span>();
+    if (symbols.isEmpty() || symbols.constFirst().style != markdown::Style::ImageSymbol)
+        return std::nullopt;
     const auto previous = markdown::LineState(std::max(0, block.previous().userState()));
     const auto image = markdown::imageLine(block.text(), previous);
     const QSize size = image ? imageDisplaySize(*image) : QSize();
-    if (!size.isValid())
+    const QTextLayout *layout = block.layout();
+    if (!size.isValid() || layout->lineCount() == 0)
+        return std::nullopt;
+    const QTextLine line = layout->lineAt(0);
+    const QPointF topLeft = blockBoundingGeometry(block).translated(contentOffset()).topLeft()
+        + layout->position() + QPointF(line.x(), line.y() + MarkdownHighlighter::kImageMargin);
+    return ShownImage {block, *image, QRectF(topLeft, size)};
+}
+
+std::optional<EditorView::ShownImage> EditorView::imageAt(const QPoint &point) const
+{
+    for (QTextBlock block = firstVisibleBlock(); block.isValid(); block = block.next()) {
+        const QRectF rect = blockBoundingGeometry(block).translated(contentOffset());
+        if (rect.top() > point.y())
+            break;
+        if (rect.bottom() < point.y())
+            continue;
+        if (auto shown = shownImage(block); shown && shown->rect.contains(point))
+            return shown;
+    }
+    return std::nullopt;
+}
+
+QTextBlock EditorView::selectedImage() const
+{
+    if (m_selectedImage.isNull())
+        return {};
+    const QTextBlock block = m_selectedImage.block();
+    return shownImage(block) ? block : QTextBlock();
+}
+
+void EditorView::selectImage(const QTextBlock &block)
+{
+    m_resizeWidth.reset();
+    m_selectedImage = block.isValid() ? QTextCursor(block) : QTextCursor();
+    viewport()->update();
+}
+
+int EditorView::widthAtNormalZoom(qreal shownWidth) const
+{
+    return std::max(1, qRound(shownWidth * 100 / m_zoom));
+}
+
+void EditorView::setImageWidth(const QTextBlock &block, int width)
+{
+    const auto previous = markdown::LineState(std::max(0, block.previous().userState()));
+    const QString line = block.text();
+    const QString changed = markdown::withImageWidth(line, previous, width);
+    if (changed == line)
         return;
-    const QRectF target(line.topLeft() + QPointF(0, MarkdownHighlighter::kImageMargin), size);
+    QTextCursor cursor(block);
+    cursor.movePosition(QTextCursor::EndOfBlock, QTextCursor::KeepAnchor);
+    cursor.insertText(changed);
+}
+
+void EditorView::deleteImage(const QTextBlock &block)
+{
+    // The whole line goes, with one of the line breaks around it.
+    QTextCursor cursor(block);
+    if (block.next().isValid()) {
+        cursor.setPosition(block.next().position(), QTextCursor::KeepAnchor);
+    } else if (block.previous().isValid()) {
+        cursor.setPosition(block.previous().position() + block.previous().length() - 1);
+        cursor.setPosition(block.position() + block.length() - 1, QTextCursor::KeepAnchor);
+    } else {
+        cursor.movePosition(QTextCursor::EndOfBlock, QTextCursor::KeepAnchor);
+    }
+    selectImage({});
+    cursor.removeSelectedText();
+}
+
+void EditorView::copyImage(const markdown::Image &image)
+{
+    const QByteArray bytes = m_images->imageData(image.name);
+    if (bytes.isEmpty())
+        return;
+    auto *mime = new QMimeData;
+    // The file's own data, for applications that take it, and the picture.
+    const QString suffix = QFileInfo(image.name).suffix();
+    mime->setData(u"image/"_s + (suffix == u"jpg"_s ? u"jpeg"_s : suffix), bytes);
+    mime->setImageData(QImage::fromData(bytes));
+    QGuiApplication::clipboard()->setMimeData(mime);
+}
+
+void EditorView::saveImage(const markdown::Image &image)
+{
+    const QByteArray bytes = m_images->imageData(image.name);
+    if (bytes.isEmpty())
+        return;
+    const QString suffix = QFileInfo(image.name).suffix();
+    const QString path = QFileDialog::getSaveFileName(this, tr("Save Image"),
+        QDir::home().filePath(tr("image") + u"."_s + suffix), tr("Images (*.%1)").arg(suffix));
+    if (path.isEmpty())
+        return;
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit())
+        QMessageBox::warning(this, tr("Save Image"),
+            tr("Could not save the image to\n%1\n\n%2").arg(path, file.errorString()));
+}
+
+void EditorView::contextMenuEvent(QContextMenuEvent *event)
+{
+    const auto shown = imageAt(event->pos());
+    if (!shown) {
+        QPlainTextEdit::contextMenuEvent(event);
+        return;
+    }
+    selectImage(shown->block);
+    const QTextBlock block = shown->block;
+    const markdown::Image image = shown->image;
+    QMenu menu(this);
+    connect(menu.addAction(tr("&Fit to Width")), &QAction::triggered, this,
+        [this, block] { setImageWidth(block, widthAtNormalZoom(textWidth())); });
+    QAction *original = menu.addAction(tr("&Original Size"));
+    original->setEnabled(image.width > 0);
+    connect(original, &QAction::triggered, this, [this, block] { setImageWidth(block, 0); });
+    menu.addSeparator();
+    connect(menu.addAction(QIcon::fromTheme(u"edit-copy"_s), tr("&Copy Image")),
+        &QAction::triggered, this, [this, image] { copyImage(image); });
+    connect(menu.addAction(QIcon::fromTheme(u"document-save-as"_s), tr("&Save Image As…")),
+        &QAction::triggered, this, [this, image] { saveImage(image); });
+    menu.addSeparator();
+    connect(menu.addAction(QIcon::fromTheme(u"edit-delete"_s), tr("&Delete Image")),
+        &QAction::triggered, this, [this, block] { deleteImage(block); });
+    menu.exec(event->globalPos());
+}
+
+void EditorView::paintImage(QPainter &painter, const QTextBlock &block)
+{
+    const auto shown = shownImage(block);
+    if (!shown)
+        return;
+    const bool selected = block == selectedImage();
+    QRectF target = shown->rect;
+    if (selected && m_resizeWidth) // as it will be once the handle is let go
+        target.setSize(QSizeF(*m_resizeWidth, *m_resizeWidth * target.height() / target.width()));
     const qreal ratio = devicePixelRatioF();
-    const QPixmap pixmap = m_images->pixmap(image->name, (QSizeF(size) * ratio).toSize());
+    const QPixmap pixmap
+        = m_images->pixmap(shown->image.name, (shown->rect.size() * ratio).toSize());
     if (pixmap.isNull()) {
         // Until it is read, or if it cannot be.
         QColor shade = palette().color(QPalette::Text);
@@ -471,9 +696,20 @@ void EditorView::paintImage(QPainter &painter, const QTextBlock &block, const QR
         painter.setPen(Qt::NoPen);
         painter.setBrush(shade);
         painter.drawRoundedRect(target, 4, 4);
-        return;
+    } else {
+        // Read at the size shown, so only scaled while the handle is dragged.
+        painter.setRenderHint(QPainter::SmoothPixmapTransform);
+        painter.drawPixmap(target, pixmap, QRectF(pixmap.rect()));
     }
-    painter.drawPixmap(target, pixmap, QRectF(pixmap.rect()));
+    if (!selected)
+        return;
+    const QColor accent = palette().color(QPalette::Highlight);
+    painter.setPen(QPen(accent, 2));
+    painter.setBrush(Qt::NoBrush);
+    painter.drawRect(target.adjusted(1, 1, -1, -1));
+    painter.setPen(QPen(palette().color(QPalette::Base), 1));
+    painter.setBrush(accent);
+    painter.drawRect(resizeHandle(target));
 }
 
 bool EditorView::canInsertFromMimeData(const QMimeData *source) const
@@ -621,7 +857,7 @@ void EditorView::paintSymbols(const QRect &area)
                 break;
             }
             case Style::ImageSymbol:
-                paintImage(painter, block, place.line.translated(rect.topLeft()));
+                paintImage(painter, block);
                 break;
             case Style::RuleSymbol: {
                 const QRectF line = place.line.translated(rect.topLeft());
@@ -706,6 +942,17 @@ bool EditorView::openLinkAt(const QPoint &point)
 
 void EditorView::updatePointer(const QPoint &point, bool controlHeld)
 {
+    if (const auto selected = shownImage(selectedImage());
+        selected && resizeHandleGrip(selected->rect).contains(point)) {
+        if (viewport()->cursor().shape() != Qt::SizeFDiagCursor)
+            viewport()->setCursor(Qt::SizeFDiagCursor);
+        return;
+    }
+    if (imageAt(point)) {
+        if (viewport()->cursor().shape() != Qt::ArrowCursor)
+            viewport()->setCursor(Qt::ArrowCursor);
+        return;
+    }
     const bool clickable = !taskMarkAt(point).isNull() || (controlHeld && linkAt(point).isValid());
     const Qt::CursorShape shape = clickable ? Qt::PointingHandCursor : Qt::IBeamCursor;
     if (viewport()->cursor().shape() != shape)

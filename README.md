@@ -176,8 +176,8 @@ v0.1 lays the foundation. Ideas for what comes next:
 - [x] Quick switcher (<kbd>Ctrl</kbd>+<kbd>P</kbd>) to open pages by name
 - [x] Light and dark themes, besides the system's
 - [x] Packages for Debian and Ubuntu
-- [ ] Font settings
 - [x] Paste images
+- [ ] Font settings
 - [ ] Resize images by dragging
 - [ ] AppImage, AUR and Flathub
 - [ ] Import and export (Markdown files)

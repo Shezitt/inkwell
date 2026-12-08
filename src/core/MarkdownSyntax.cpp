@@ -280,6 +280,22 @@ std::optional<Image> imageLine(QStringView line, LineState previous)
     return Image {m.capturedStart(1), m.capturedLength(1), m.captured(3), width};
 }
 
+QString withImageWidth(QStringView line, LineState previous, int width)
+{
+    QString result = line.toString();
+    if (previous != LineState::Normal)
+        return result;
+    const auto m = imagePatterns().line.match(result);
+    if (!m.hasMatch())
+        return result;
+    QString alt = m.captured(2);
+    if (const auto w = imagePatterns().width.match(alt); w.hasMatch())
+        alt.truncate(w.capturedStart());
+    if (width > 0)
+        alt += u"|"_s + QString::number(width);
+    return result.replace(m.capturedStart(2), m.capturedLength(2), alt);
+}
+
 QStringList attachmentNames(QStringView text)
 {
     QStringList names;

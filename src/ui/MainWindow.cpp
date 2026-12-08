@@ -3,6 +3,7 @@
 
 #include "EditorArea.h"
 #include "EditorView.h"
+#include "ImageStore.h"
 #include "NavigationPane.h"
 #include "PageSearch.h"
 #include "PageTreeModel.h"
@@ -45,7 +46,8 @@ MainWindow::MainWindow(NoteStore &store, BackgroundWriter &writer, QWidget *pare
     , m_writer(writer)
     , m_model(new PageTreeModel(store, this))
     , m_navigation(new NavigationPane(m_model, this))
-    , m_editors(new EditorArea(store, writer, this))
+    , m_images(new ImageStore(store, writer, this))
+    , m_editors(new EditorArea(store, writer, m_images, this))
     , m_splitter(new QSplitter(Qt::Horizontal, this))
     , m_quickSwitcher(new QuickSwitcher(m_model, this))
     , m_pageSearch(new PageSearch(store, m_model, this))

@@ -1,20 +1,25 @@
 // SPDX-License-Identifier: MIT
 #include "EditorView.h"
 
+#include "ImageStore.h"
 #include "MarkdownHighlighter.h"
 #include "core/AutosaveTimer.h"
 #include "core/BackgroundWriter.h"
 
 #include <QCursor>
 #include <QDesktopServices>
+#include <QFile>
 #include <QFontMetricsF>
 #include <QGuiApplication>
 #include <QHelpEvent>
+#include <QImageReader>
 #include <QKeyEvent>
+#include <QMimeData>
 #include <QMouseEvent>
 #include <QPaintEvent>
 #include <QPainter>
 #include <QScrollBar>
+#include <QStyle>
 #include <QStyleHints>
 #include <QTextBlock>
 #include <QTextLayout>
@@ -90,10 +95,12 @@ SymbolGeometry symbolGeometry(const QTextBlock &block, const markdown::Span &sym
 
 } // namespace
 
-EditorView::EditorView(PageId id, const QString &body, BackgroundWriter &writer, QWidget *parent)
+EditorView::EditorView(
+    PageId id, const QString &body, BackgroundWriter &writer, ImageStore *images, QWidget *parent)
     : QPlainTextEdit(parent)
     , m_pageId(id)
     , m_writer(writer)
+    , m_images(images)
     , m_autosave(new AutosaveTimer(this))
     , m_highlighter(new MarkdownHighlighter(static_cast<QObject *>(this)))
     , m_revealTimer(new QTimer(this))
@@ -113,6 +120,12 @@ EditorView::EditorView(PageId id, const QString &body, BackgroundWriter &writer,
     m_highlighter->setPalette(palette());
     m_highlighter->setHideSyntax(true);
     m_highlighter->setRevealedBlock(textCursor().block());
+    if (m_images) {
+        m_highlighter->setImageSizer(
+            [this](const markdown::Image &image) { return imageDisplaySize(image); });
+        // Any editor may show the image that was read.
+        connect(m_images, &ImageStore::loaded, viewport(), qOverload<>(&QWidget::update));
+    }
     setMarkdownHighlighting(true);
     m_revealTimer->setSingleShot(true);
     m_revealTimer->setInterval(QGuiApplication::styleHints()->mouseDoubleClickInterval());
@@ -361,6 +374,8 @@ void EditorView::resizeEvent(QResizeEvent *event)
     // inside them, and does not wrap again when only the margins change.
     updateMargins();
     QPlainTextEdit::resizeEvent(event);
+    if (textWidth() != m_imageTextWidth)
+        relayoutImages(); // images may have to shrink, or may grow again
 }
 
 void EditorView::showEvent(QShowEvent *event)
@@ -400,6 +415,137 @@ void EditorView::revealCursorLine()
 {
     m_revealTimer->stop();
     m_highlighter->setRevealedBlock(textCursor().block());
+}
+
+int EditorView::textWidth() const
+{
+    // As wide as with a scroll bar, shown or not: if it depended on it,
+    // images shrinking to fit as the bar shows could make it go again.
+    int width = viewport()->width() - 2 * int(document()->documentMargin());
+    if (!verticalScrollBar()->isVisible())
+        width -= style()->pixelMetric(QStyle::PM_ScrollBarExtent, nullptr, verticalScrollBar());
+    return width;
+}
+
+QSize EditorView::imageDisplaySize(const markdown::Image &image) const
+{
+    const QSize pixels = m_images ? m_images->imageSize(image.name) : QSize();
+    if (pixels.isEmpty())
+        return {};
+    // Pixels as the screen shows them, so a screenshot shows at its real size.
+    QSizeF size = image.width > 0
+        ? QSizeF(image.width, qreal(image.width) * pixels.height() / pixels.width())
+        : QSizeF(pixels) / devicePixelRatioF();
+    size *= m_zoom / 100.0;
+    if (const int available = textWidth(); available > 0 && size.width() > available)
+        size.scale(available, size.height(), Qt::KeepAspectRatio);
+    return QSize(std::max(1, qRound(size.width())), std::max(1, qRound(size.height())));
+}
+
+void EditorView::relayoutImages()
+{
+    m_imageTextWidth = textWidth();
+    if (!m_images || !markdownHighlighting())
+        return;
+    for (QTextBlock block = document()->firstBlock(); block.isValid(); block = block.next()) {
+        const auto previous = markdown::LineState(std::max(0, block.previous().userState()));
+        if (markdown::imageLine(block.text(), previous))
+            m_highlighter->rehighlightBlock(block);
+    }
+}
+
+void EditorView::paintImage(QPainter &painter, const QTextBlock &block, const QRectF &line)
+{
+    const auto previous = markdown::LineState(std::max(0, block.previous().userState()));
+    const auto image = markdown::imageLine(block.text(), previous);
+    const QSize size = image ? imageDisplaySize(*image) : QSize();
+    if (!size.isValid())
+        return;
+    const QRectF target(line.topLeft() + QPointF(0, MarkdownHighlighter::kImageMargin), size);
+    const qreal ratio = devicePixelRatioF();
+    const QPixmap pixmap = m_images->pixmap(image->name, (QSizeF(size) * ratio).toSize());
+    if (pixmap.isNull()) {
+        // Until it is read, or if it cannot be.
+        QColor shade = palette().color(QPalette::Text);
+        shade.setAlphaF(0.06f);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(shade);
+        painter.drawRoundedRect(target, 4, 4);
+        return;
+    }
+    painter.drawPixmap(target, pixmap, QRectF(pixmap.rect()));
+}
+
+bool EditorView::canInsertFromMimeData(const QMimeData *source) const
+{
+    if (m_images && (source->hasImage() || source->hasUrls()))
+        return true;
+    return QPlainTextEdit::canInsertFromMimeData(source);
+}
+
+void EditorView::insertFromMimeData(const QMimeData *source)
+{
+    const QStringList names = m_images ? addImages(source) : QStringList();
+    if (names.isEmpty()) {
+        QPlainTextEdit::insertFromMimeData(source);
+        return;
+    }
+    QStringList lines;
+    for (const QString &name : names)
+        lines.append(markdown::imageMarkdown(name));
+
+    // Each image on a line of its own, and typing goes on below them.
+    QTextCursor cursor = textCursor();
+    cursor.beginEditBlock();
+    cursor.removeSelectedText();
+    if (cursor.positionInBlock() > 0)
+        cursor.insertBlock();
+    cursor.insertText(lines.join(u'\n'));
+    cursor.insertBlock();
+    cursor.endEditBlock();
+    setTextCursor(cursor);
+    ensureCursorVisible();
+}
+
+QStringList EditorView::addImages(const QMimeData *source)
+{
+    QStringList names;
+    // Image files, such as those copied in a file manager. Unless all are
+    // images, they are pasted as text, as before, and none is stored. Only
+    // headers are read to tell, not a whole video, say.
+    if (source->hasUrls()) {
+        const QList<QUrl> urls = source->urls();
+        const bool allImages = std::all_of(urls.cbegin(), urls.cend(), [](const QUrl &url) {
+            return url.isLocalFile() && !QImageReader::imageFormat(url.toLocalFile()).isEmpty();
+        });
+        if (!allImages)
+            return {};
+        for (const QUrl &url : urls) {
+            QFile file(url.toLocalFile());
+            if (!file.open(QIODevice::ReadOnly))
+                continue;
+            if (const QString name = m_images->add(file.readAll()); !name.isEmpty())
+                names.append(name);
+        }
+        return names;
+    }
+    // Text wins: copying text in some applications also offers a picture of it.
+    if (source->hasText() && !source->text().isEmpty())
+        return {};
+    // A file's own data first, so a JPEG stays a JPEG.
+    for (const QString &format :
+        {u"image/png"_s, u"image/jpeg"_s, u"image/gif"_s, u"image/webp"_s}) {
+        if (source->hasFormat(format)) {
+            if (const QString name = m_images->add(source->data(format)); !name.isEmpty())
+                return {name};
+        }
+    }
+    if (source->hasImage()) {
+        if (const QString name = m_images->add(qvariant_cast<QImage>(source->imageData()));
+            !name.isEmpty())
+            return {name};
+    }
+    return {};
 }
 
 void EditorView::paintSymbols(const QRect &area)
@@ -474,6 +620,9 @@ void EditorView::paintSymbols(const QRect &area)
                     colour(Style::Marker));
                 break;
             }
+            case Style::ImageSymbol:
+                paintImage(painter, block, place.line.translated(rect.topLeft()));
+                break;
             case Style::RuleSymbol: {
                 const QRectF line = place.line.translated(rect.topLeft());
                 const qreal thickness = std::max(1.0, std::round(metrics.height() / 16));

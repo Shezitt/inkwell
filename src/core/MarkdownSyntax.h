@@ -42,6 +42,10 @@ enum class Style {
     CheckedBoxSymbol, ///< the [x] of a done task, drawn as a checked checkbox
     QuoteBarSymbol, ///< each > of a quote, drawn as a bar along the line
     RuleSymbol, ///< a horizontal rule, the whole line, drawn as a line across
+    /// A line showing a stored image (see imageLine()), the whole line, drawn
+    /// as the image. Not from highlightLine(): the editor decides which
+    /// images it can show.
+    ImageSymbol,
 };
 
 struct Span

@@ -11,6 +11,7 @@
 #include <QTextCursor>
 
 #include <array>
+#include <functional>
 
 namespace inkwell {
 
@@ -49,6 +50,16 @@ public:
     /// removed around it.
     void setRevealedBlock(const QTextBlock &block);
 
+    /// Gives the size, in pixels, at which an image is shown in place of its
+    /// line, or an invalid size for one that cannot be shown. Lines of images
+    /// it gives a size for are hidden outside the revealed block, as tall as
+    /// the image, which the editor draws there (see symbols()).
+    using ImageSizer = std::function<QSize(const markdown::Image &)>;
+    /// Space above and below an image, within its line, so that it does not
+    /// touch the text around it.
+    static constexpr int kImageMargin = 6;
+    void setImageSizer(ImageSizer sizer);
+
     /// The symbols to draw in @p block in place of its hidden syntax, in the
     /// order of the text: spans of the markdown::Style::BulletSymbol style
     /// and those after it. Empty while the syntax of the block shows.
@@ -77,6 +88,7 @@ private:
     QPalette m_palette;
     qreal m_basePointSize = 0;
     bool m_hideSyntax = false;
+    ImageSizer m_imageSizer;
     QTextCursor m_revealed; ///< a cursor follows its block through edits elsewhere
     std::array<QTextCharFormat, size_t(markdown::Style::Hideable)> m_formats;
     QHash<QFont, HiddenFont> m_hiddenFonts; ///< by the font hidden, as computing them is slow

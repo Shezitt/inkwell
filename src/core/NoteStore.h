@@ -86,6 +86,8 @@ public:
     [[nodiscard]] QList<SearchHit> search(const QString &text, int limit = 50) const;
 
     [[nodiscard]] QString lastError() const { return m_lastError; }
+    /// The file of the database, for opening another connection to it.
+    [[nodiscard]] QString databasePath() const;
 
 private:
     bool rename(const QString &table, const QString &column, qint64 id, const QString &value);

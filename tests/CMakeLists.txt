@@ -34,6 +34,7 @@ inkwell_add_test(tst_editorarea SOURCES tst_editorarea.cpp TestNotebook.h LIBRAR
 inkwell_add_test(tst_fuzzymatch SOURCES tst_fuzzymatch.cpp LIBRARIES inkwell_core)
 inkwell_add_test(tst_markdownsyntax SOURCES tst_markdownsyntax.cpp LIBRARIES inkwell_core)
 inkwell_add_test(tst_session SOURCES tst_session.cpp LIBRARIES inkwell_core)
+inkwell_add_test(tst_images SOURCES tst_images.cpp TestNotebook.h LIBRARIES inkwell_ui)
 inkwell_add_test(tst_mainwindow SOURCES tst_mainwindow.cpp TestNotebook.h LIBRARIES inkwell_ui)
 
 inkwell_add_test(tst_shutdown SOURCES tst_shutdown.cpp LIBRARIES inkwell_core)

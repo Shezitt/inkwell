@@ -28,10 +28,12 @@ constexpr int kLoadFlushTimeoutMs = 5000;
 
 } // namespace
 
-EditorArea::EditorArea(NoteStore &store, BackgroundWriter &writer, QWidget *parent)
+EditorArea::EditorArea(
+    NoteStore &store, BackgroundWriter &writer, ImageStore *images, QWidget *parent)
     : QWidget(parent)
     , m_store(store)
     , m_writer(writer)
+    , m_images(images)
     , m_stack(new QStackedWidget(this))
     , m_tabs(new QTabWidget(this))
     , m_placeholder(new QLabel(tr("Select a page or create a new one."), this))
@@ -95,7 +97,7 @@ bool EditorArea::openPage(PageId id, const QString &title)
         return false;
     }
 
-    auto *view = new EditorView(id, *body, m_writer, m_tabs);
+    auto *view = new EditorView(id, *body, m_writer, m_images, m_tabs);
     view->setMarkdownHighlighting(m_markdownHighlighting);
     view->setHideMarkdownSyntax(m_hideMarkdownSyntax);
     view->setZoom(m_zoom);

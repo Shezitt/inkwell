@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include "core/MarkdownSyntax.h"
 #include "core/Session.h"
 #include "core/Types.h"
 
 #include <QPlainTextEdit>
 #include <QTextCursor>
 
+class QMimeData;
+class QPainter;
 class QTimer;
 class QUrl;
 
@@ -14,6 +17,7 @@ namespace inkwell {
 
 class AutosaveTimer;
 class BackgroundWriter;
+class ImageStore;
 class MarkdownHighlighter;
 
 /// Plain-text editor for one page, with automatic, non-blocking saving.
@@ -26,7 +30,9 @@ class EditorView : public QPlainTextEdit
     Q_OBJECT
 
 public:
-    EditorView(PageId id, const QString &body, BackgroundWriter &writer, QWidget *parent = nullptr);
+    /// Shows and pastes images from @p images, if given.
+    EditorView(PageId id, const QString &body, BackgroundWriter &writer,
+        ImageStore *images = nullptr, QWidget *parent = nullptr);
     /// Queues any unsaved change before the editor goes away.
     ~EditorView() override;
 
@@ -65,6 +71,11 @@ public:
     void setZoom(int percent);
     [[nodiscard]] int zoom() const { return m_zoom; }
 
+    /// The size, in pixels, at which @p image is shown: its own, or the width
+    /// its Markdown gives, at the zoom, and no wider than the text. Invalid
+    /// if it is not stored.
+    [[nodiscard]] QSize imageDisplaySize(const markdown::Image &image) const;
+
 signals:
     /// hasUnsavedChanges() may have changed.
     void saveStateChanged();
@@ -72,6 +83,8 @@ signals:
     void zoomRequested(int steps);
 
 protected:
+    bool canInsertFromMimeData(const QMimeData *source) const override;
+    void insertFromMimeData(const QMimeData *source) override;
     void changeEvent(QEvent *event) override;
     void focusOutEvent(QFocusEvent *event) override;
     void keyPressEvent(QKeyEvent *event) override;
@@ -92,6 +105,13 @@ private:
     void applyPendingScroll();
     void revealCursorLine();
     void paintSymbols(const QRect &area);
+    void paintImage(QPainter &painter, const QTextBlock &block, const QRectF &line);
+    /// Stores the images @p source holds and returns their names: image
+    /// files, or else image data, unless it holds text too.
+    QStringList addImages(const QMimeData *source);
+    /// Lays out the lines of images again, after the space for them changed.
+    void relayoutImages();
+    [[nodiscard]] int textWidth() const;
     [[nodiscard]] QTextCursor taskMarkAt(const QPoint &point) const;
     bool toggleTaskAt(const QPoint &point);
     /// The address the link at @p point opens, if it can be opened.
@@ -102,6 +122,8 @@ private:
 
     PageId m_pageId;
     BackgroundWriter &m_writer;
+    ImageStore *m_images;
+    int m_imageTextWidth = -1; ///< textWidth() the images were last laid out for
     AutosaveTimer *m_autosave;
     MarkdownHighlighter *m_highlighter;
     QTimer *m_revealTimer; ///< reveals the line of a click, if no double-click follows

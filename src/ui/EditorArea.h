@@ -16,6 +16,7 @@ namespace inkwell {
 
 class BackgroundWriter;
 class EditorView;
+class ImageStore;
 class NoteStore;
 
 /// Tabbed area holding one EditorView per open page.
@@ -24,7 +25,9 @@ class EditorArea : public QWidget
     Q_OBJECT
 
 public:
-    EditorArea(NoteStore &store, BackgroundWriter &writer, QWidget *parent = nullptr);
+    /// Editors show and paste images from @p images, if given.
+    EditorArea(NoteStore &store, BackgroundWriter &writer, ImageStore *images = nullptr,
+        QWidget *parent = nullptr);
     ~EditorArea() override;
 
     /// Opens @p id in a new tab, or switches to its tab if already open.
@@ -89,6 +92,7 @@ private:
 
     NoteStore &m_store;
     BackgroundWriter &m_writer;
+    ImageStore *m_images;
     QStackedWidget *m_stack;
     QTabWidget *m_tabs;
     QLabel *m_placeholder;

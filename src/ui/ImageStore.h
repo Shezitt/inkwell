@@ -51,6 +51,11 @@ public:
     /// name. Returns an empty name for a null image.
     QString add(const QImage &image);
 
+    /// The data of image @p name, as stored: the bytes of its file, such as a
+    /// PNG. Read on the calling thread, for copying or saving it. Empty if it
+    /// is not stored.
+    [[nodiscard]] QByteArray imageData(const QString &name) const;
+
     /// Image @p name scaled to @p size, in device pixels. Null while it is
     /// read, after which loaded() is emitted, and for an image that cannot
     /// be read.
@@ -76,6 +81,7 @@ private:
     QString remember(const QString &extension, const QSize &size);
     void onLoaded(const QString &key, const QString &name, const QImage &image);
 
+    NoteStore &m_store;
     BackgroundWriter &m_writer;
     QHash<QString, QSize> m_sizes;
     QHash<QString, Unsaved> m_unsaved;

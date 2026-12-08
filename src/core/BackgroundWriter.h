@@ -10,6 +10,7 @@
 #include <QString>
 #include <QWaitCondition>
 
+#include <functional>
 #include <optional>
 
 class QThread;
@@ -52,6 +53,18 @@ public:
     /// monotonically. Never blocks on I/O.
     quint64 savePage(PageId id, const QString &body);
 
+    /// Queues an image to be stored as @p attachment. It is written before,
+    /// or together with, every page queued after this call, so a page never
+    /// shows an image that is not on disk. @p data produces the image's
+    /// bytes and runs on the writer thread, so it can do slow work such as
+    /// encoding; if it returns nothing, the image is not stored. Never blocks
+    /// on I/O.
+    void saveAttachment(const Attachment &attachment, std::function<QByteArray()> data);
+
+    /// Queues deleting the images stored before @p createdBefore that no page
+    /// shows (see NoteStore::removeUnusedAttachments()).
+    void removeUnusedAttachments(qint64 createdBefore);
+
     /// Queues @p state to replace the stored session. Only the latest queued
     /// session is written. Never blocks on I/O.
     void saveSession(const SessionState &state);
@@ -67,6 +80,8 @@ signals:
     void pageSaved(inkwell::PageId id, quint64 ticket);
     /// A write failed. It is retried automatically.
     void saveFailed(inkwell::PageId id, const QString &error);
+    /// The image named @p name is on disk.
+    void attachmentSaved(const QString &name);
 
 private:
     struct PendingSave
@@ -74,12 +89,23 @@ private:
         QString body;
         quint64 ticket = 0;
     };
+    struct PendingAttachment
+    {
+        Attachment attachment;
+        std::function<QByteArray()> produce;
+        std::optional<QByteArray> data; ///< once produced, kept for retries
+    };
     struct Batch
     {
+        QList<PendingAttachment> attachments; ///< in the order they were queued
         QHash<PageId, PendingSave> pages;
         std::optional<SessionState> session;
+        std::optional<qint64> removeUnusedBefore;
 
-        [[nodiscard]] bool isEmpty() const { return pages.isEmpty() && !session; }
+        [[nodiscard]] bool isEmpty() const
+        {
+            return attachments.isEmpty() && pages.isEmpty() && !session && !removeUnusedBefore;
+        }
     };
     enum class State { Stopped, Starting, Running, FailedToStart };
 

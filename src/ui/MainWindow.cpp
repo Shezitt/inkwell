@@ -15,6 +15,7 @@
 #include <QActionGroup>
 #include <QApplication>
 #include <QCloseEvent>
+#include <QDateTime>
 #include <QLabel>
 #include <QMenuBar>
 #include <QMessageBox>
@@ -55,6 +56,12 @@ MainWindow::MainWindow(NoteStore &store, BackgroundWriter &writer, QWidget *pare
     , m_cursorStatus(new QLabel(this))
     , m_sessionTimer(new QTimer(this))
 {
+    // Images no page shows any more, such as those whose line was deleted, go
+    // now: first in the writer's queue, before any edit of this session. Only
+    // those stored before now, so an image pasted from here on is safe, even
+    // before the page that shows it is saved.
+    m_writer.removeUnusedAttachments(QDateTime::currentMSecsSinceEpoch());
+
     m_splitter->addWidget(m_navigation);
     m_splitter->addWidget(m_editors);
     m_splitter->setStretchFactor(1, 1);

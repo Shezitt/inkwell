@@ -1,0 +1,122 @@
+name: Package
+
+# Builds a .deb for each supported distribution, installs it on a clean system
+# of that distribution and starts Inkwell from it. When a release is
+# published, the packages are attached to it.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build .deb (${{ matrix.name }})
+    runs-on: ubuntu-24.04
+    container: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: debian13, image: "debian:13" }
+          - { name: ubuntu24.04, image: "ubuntu:24.04" }
+    steps:
+      - name: Install dependencies
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates cmake ninja-build g++ \
+            qt6-base-dev libqt6sql6-sqlite libgl-dev dpkg-dev file
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          cmake --preset release -G Ninja
+          cmake --build --preset release
+      - name: Package
+        working-directory: build/release
+        run: |
+          cpack
+          dpkg-deb --info inkwell_*.deb
+          dpkg-deb --contents inkwell_*.deb
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deb-${{ matrix.name }}
+          path: build/release/inkwell_*.deb
+          if-no-files-found: error
+
+  verify:
+    name: Install .deb (${{ matrix.name }})
+    needs: build
+    runs-on: ubuntu-24.04
+    container: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: debian13, image: "debian:13" }
+          - { name: ubuntu24.04, image: "ubuntu:24.04" }
+    env:
+      DEBIAN_FRONTEND: noninteractive
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: deb-${{ matrix.name }}
+      - name: Install
+        run: |
+          apt-get update
+          apt-get install -y ./inkwell_*.deb
+      - name: Start Inkwell
+        run: |
+          inkwell --version
+          # Runs until stopped (exit 124) if it starts: the window opens and
+          # the notebook is created with the SQLite driver.
+          status=0
+          timeout 5 inkwell --database "$RUNNER_TEMP/notes.sqlite3" || status=$?
+          test "$status" -eq 124
+          test -s "$RUNNER_TEMP/notes.sqlite3"
+      - name: Remove
+        run: |
+          apt-get remove -y inkwell
+          test ! -e /usr/bin/inkwell
+
+  publish:
+    name: Attach to release
+    if: github.event_name == 'release'
+    needs: verify
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: deb-*
+          merge-multiple: true
+      - name: Check the version
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          # A tag that does not match the version in CMakeLists.txt would ship
+          # packages under the wrong version.
+          for deb in inkwell_*.deb; do
+            case "$deb" in
+              "inkwell_${TAG#v}-"*) ;;
+              *) echo "::error::$deb does not match tag $TAG"; exit 1 ;;
+            esac
+          done
+      - name: Upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" inkwell_*.deb --clobber --repo "$GITHUB_REPOSITORY"

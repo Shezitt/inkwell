@@ -104,6 +104,20 @@ const QList<Migration> &migrations()
                 u"ALTER TABLE folders ADD COLUMN trashed_at INTEGER"_s,
                 u"ALTER TABLE pages ADD COLUMN trashed_at INTEGER"_s,
             }},
+        {5,
+            {
+                // Images that pages show, as ![](attachment:<name>). The data
+                // comes last, so that reading the other columns of a row does
+                // not read through the image.
+                u"CREATE TABLE attachments ("
+                "  id         INTEGER PRIMARY KEY,"
+                "  name       TEXT    NOT NULL UNIQUE,"
+                "  mime_type  TEXT    NOT NULL,"
+                "  width      INTEGER NOT NULL,"
+                "  height     INTEGER NOT NULL,"
+                "  created_at INTEGER NOT NULL,"
+                "  data       BLOB    NOT NULL)"_s,
+            }},
     };
     return list;
 }

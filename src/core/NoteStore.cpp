@@ -3,9 +3,11 @@
 
 #include "Database.h"
 #include "Log.h"
+#include "MarkdownSyntax.h"
 
 #include <QDateTime>
 #include <QHash>
+#include <QSet>
 #include <QSqlError>
 #include <QSqlQuery>
 
@@ -571,6 +573,102 @@ bool NoteStore::place(
             return fail(query.lastError().text());
     }
     return true;
+}
+
+bool NoteStore::addAttachment(const Attachment &attachment, const QByteArray &data)
+{
+    QSqlQuery query(m_db.connection());
+    query.prepare(
+        u"INSERT OR REPLACE INTO attachments"
+        " (name, mime_type, width, height, created_at, data) VALUES (?, ?, ?, ?, ?, ?)"_s);
+    query.addBindValue(attachment.name);
+    query.addBindValue(attachment.mimeType);
+    query.addBindValue(attachment.width);
+    query.addBindValue(attachment.height);
+    query.addBindValue(now());
+    query.addBindValue(data);
+    return query.exec() || fail(query.lastError().text());
+}
+
+QList<Attachment> NoteStore::attachments() const
+{
+    QList<Attachment> result;
+    QSqlQuery query(m_db.connection());
+    query.setForwardOnly(true);
+    if (!query.exec(u"SELECT name, mime_type, width, height FROM attachments ORDER BY id"_s)) {
+        fail(query.lastError().text());
+        return result;
+    }
+    while (query.next()) {
+        result.append({query.value(0).toString(), query.value(1).toString(), query.value(2).toInt(),
+            query.value(3).toInt()});
+    }
+    return result;
+}
+
+std::optional<QByteArray> NoteStore::attachmentData(const QString &name) const
+{
+    QSqlQuery query(m_db.connection());
+    query.setForwardOnly(true);
+    query.prepare(u"SELECT data FROM attachments WHERE name = ?"_s);
+    query.addBindValue(name);
+    if (!query.exec()) {
+        fail(query.lastError().text());
+        return std::nullopt;
+    }
+    if (!query.next()) {
+        fail(u"no attachment named %1"_s.arg(name));
+        return std::nullopt;
+    }
+    return query.value(0).toByteArray();
+}
+
+int NoteStore::removeUnusedAttachments(qint64 createdBefore)
+{
+    Transaction tx(m_db);
+    if (!tx.isActive()) {
+        fail(m_db.lastError());
+        return -1;
+    }
+
+    // Every page counts, also one in the trash: it can still be restored.
+    QSet<QString> used;
+    QSqlQuery query(m_db.connection());
+    query.setForwardOnly(true);
+    if (!query.exec(u"SELECT body FROM page_content WHERE body LIKE '%attachment:%'"_s)) {
+        fail(query.lastError().text());
+        return -1;
+    }
+    while (query.next()) {
+        const QStringList names = markdown::attachmentNames(query.value(0).toString());
+        used.unite(QSet<QString>(names.cbegin(), names.cend()));
+    }
+
+    QStringList unused;
+    query.prepare(u"SELECT name FROM attachments WHERE created_at < ?"_s);
+    query.addBindValue(createdBefore);
+    if (!query.exec()) {
+        fail(query.lastError().text());
+        return -1;
+    }
+    while (query.next()) {
+        if (QString name = query.value(0).toString(); !used.contains(name))
+            unused.append(std::move(name));
+    }
+
+    query.prepare(u"DELETE FROM attachments WHERE name = ?"_s);
+    for (const QString &name : std::as_const(unused)) {
+        query.addBindValue(name);
+        if (!query.exec()) {
+            fail(query.lastError().text());
+            return -1;
+        }
+    }
+    if (!tx.commit()) {
+        fail(m_db.lastError());
+        return -1;
+    }
+    return int(unused.size());
 }
 
 bool NoteStore::fail(const QString &message) const

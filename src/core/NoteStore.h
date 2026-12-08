@@ -3,6 +3,7 @@
 
 #include "Types.h"
 
+#include <QByteArray>
 #include <QList>
 #include <QString>
 
@@ -66,6 +67,17 @@ public:
     [[nodiscard]] std::optional<QString> pageBody(PageId id) const;
     /// Stores @p body and bumps the page's updated_at. Fails for unknown pages.
     bool setPageBody(PageId id, const QString &body);
+
+    /// Stores image @p data under @p attachment's name, replacing an image of
+    /// the same name.
+    bool addAttachment(const Attachment &attachment, const QByteArray &data);
+    /// All stored images, without their data.
+    [[nodiscard]] QList<Attachment> attachments() const;
+    [[nodiscard]] std::optional<QByteArray> attachmentData(const QString &name) const;
+    /// Permanently deletes the images stored before @p createdBefore
+    /// (milliseconds since the Unix epoch) that no page shows, counting pages
+    /// in the trash. Returns how many were deleted, or -1 on failure.
+    int removeUnusedAttachments(qint64 createdBefore);
 
     /// Pages whose title or body contain every word of @p text, best first,
     /// with title matches ranked above body matches. Case and accents are

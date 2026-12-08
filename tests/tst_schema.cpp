@@ -21,10 +21,16 @@ QStringList tables(Database &db)
     return names;
 }
 
+/// Turns a migrated database back into a version 4 one, without images.
+bool downgradeToVersion4(Database &db)
+{
+    return db.exec(u"DROP TABLE attachments"_s) && db.exec(u"PRAGMA user_version = 4"_s);
+}
+
 /// Turns a migrated database back into a version 3 one, without the trash.
 bool downgradeToVersion3(Database &db)
 {
-    return db.exec(u"ALTER TABLE folders DROP COLUMN trashed_at"_s)
+    return downgradeToVersion4(db) && db.exec(u"ALTER TABLE folders DROP COLUMN trashed_at"_s)
         && db.exec(u"ALTER TABLE pages DROP COLUMN trashed_at"_s)
         && db.exec(u"PRAGMA user_version = 3"_s);
 }
@@ -179,6 +185,27 @@ private slots:
         QCOMPARE(query.value(0).toString(), u"kept"_s);
         QVERIFY(query.value(1).toBool()); // existing notes are not in the trash
         QCOMPARE(search(db, u"text"_s), QList<qint64> {1});
+    }
+
+    void addsImagesKeepingNotes()
+    {
+        Database db;
+        QVERIFY(db.open(u":memory:"_s));
+        QVERIFY(schema::migrate(db));
+        QVERIFY(downgradeToVersion4(db));
+        QVERIFY(!tables(db).contains(u"attachments"_s));
+        QVERIFY(db.exec(
+            u"INSERT INTO folders (id, parent_id, name, position, created_at, updated_at) VALUES (1, NULL, 'f', 0, 0, 0)"_s));
+        QVERIFY(db.exec(
+            u"INSERT INTO pages (id, folder_id, title, position, created_at, updated_at) VALUES (1, 1, 'kept', 0, 0, 0)"_s));
+        QVERIFY(db.exec(u"INSERT INTO page_content VALUES (1, 'text')"_s));
+
+        QVERIFY(schema::migrate(db));
+        QCOMPARE(schema::version(db), 5);
+        QVERIFY(tables(db).contains(u"attachments"_s));
+        QSqlQuery query(db.connection());
+        QVERIFY(query.exec(u"SELECT body FROM page_content WHERE page_id = 1"_s) && query.next());
+        QCOMPARE(query.value(0).toString(), u"text"_s);
     }
 
     void migrationIsIdempotent()

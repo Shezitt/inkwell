@@ -472,6 +472,20 @@ private slots:
         QCOMPARE(window.captureSession().theme, Theme::Dark);
     }
 
+    void deletesUnusedImagesAtStartup()
+    {
+        NoteStore &store = *m_notebook->store;
+        QVERIFY(store.addAttachment({u"aaaaaaaaaaaaaaaa.png"_s, u"image/png"_s, 1, 1}, "x"));
+        QVERIFY(store.addAttachment({u"bbbbbbbbbbbbbbbb.png"_s, u"image/png"_s, 1, 1}, "x"));
+        m_notebook->newPage(u"![](attachment:aaaaaaaaaaaaaaaa.png)"_s);
+        QTest::qWait(2); // stored before the window starts
+
+        MainWindow window(*m_notebook->store, *m_notebook->writer);
+        QVERIFY(m_notebook->writer->flush(5000));
+        QCOMPARE(store.attachments(),
+            (QList<Attachment> {{u"aaaaaaaaaaaaaaaa.png"_s, u"image/png"_s, 1, 1}}));
+    }
+
     void skipsTabsOfMissingPages()
     {
         const PageId kept = m_notebook->newPage();

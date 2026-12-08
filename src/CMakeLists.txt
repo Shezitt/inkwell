@@ -21,6 +21,7 @@ add_library(
   inkwell_ui STATIC
   ui/EditorArea.cpp
   ui/EditorView.cpp
+  ui/ImageStore.cpp
   ui/MainWindow.cpp
   ui/MarkdownHighlighter.cpp
   ui/NavigationPane.cpp

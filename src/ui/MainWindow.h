@@ -16,6 +16,7 @@ namespace inkwell {
 
 class BackgroundWriter;
 class EditorArea;
+class ImageStore;
 class NavigationPane;
 class NoteStore;
 class PageSearch;
@@ -58,6 +59,7 @@ private:
     BackgroundWriter &m_writer;
     PageTreeModel *m_model;
     NavigationPane *m_navigation;
+    ImageStore *m_images;
     EditorArea *m_editors;
     QSplitter *m_splitter;
     QuickSwitcher *m_quickSwitcher;

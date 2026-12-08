@@ -14,6 +14,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Packages for Debian 13 and Ubuntu 24.04, attached to each release from
   this one on: `sudo apt install ./inkwell_…deb` installs Inkwell with what
   it needs, and `cpack` builds one from a release build.
+- Images: Ctrl+V pastes a copied image or image file, and dropping one in
+  works too. It shows in the page, on a line of its own, no wider than the
+  text. The image is stored in the notebook, and the page holds a line of
+  Markdown for it, such as `![](attachment:3f9a0c1d2e4b5a6f.png)`, which
+  shows instead while the cursor is on it. Images no page shows any more are
+  deleted the next time Inkwell starts. The notebook is upgraded for images
+  on the first start; earlier versions then refuse to open it.
 
 ### Fixed
 

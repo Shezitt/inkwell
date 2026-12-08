@@ -44,6 +44,9 @@ written in C++20 with Qt 6.
   tasks get checkboxes you can click, quotes get a bar and `---` becomes a
   line. <kbd>Ctrl</kbd>+click a link to open it. Notes stay plain text;
   both are settings under View.
+- **Images.** Paste a screenshot or a copied image with <kbd>Ctrl</kbd>+<kbd>V</kbd>,
+  or drop an image file in. It shows right in the page, and is stored in
+  your notebook, so it is as safe as your text.
 - **Trash.** Deleting a page or folder moves it to the Trash, at the bottom of
   the sidebar, where you can restore it or delete it for good.
 - **Full-text search.** <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> finds the
@@ -173,7 +176,9 @@ v0.1 lays the foundation. Ideas for what comes next:
 - [x] Quick switcher (<kbd>Ctrl</kbd>+<kbd>P</kbd>) to open pages by name
 - [x] Light and dark themes, besides the system's
 - [x] Packages for Debian and Ubuntu
+- [x] Paste images
 - [ ] Font settings
+- [ ] Resize images by dragging
 - [ ] AppImage, AUR and Flathub
 - [ ] Import and export (Markdown files)
 - [ ] Windows and macOS builds in CI

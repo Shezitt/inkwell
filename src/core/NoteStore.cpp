@@ -671,6 +671,11 @@ int NoteStore::removeUnusedAttachments(qint64 createdBefore)
     return int(unused.size());
 }
 
+QString NoteStore::databasePath() const
+{
+    return m_db.path();
+}
+
 bool NoteStore::fail(const QString &message) const
 {
     m_lastError = message;

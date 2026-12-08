@@ -108,6 +108,12 @@ void MarkdownHighlighter::setRevealedBlock(const QTextBlock &block)
     rehighlightBlock(block);
 }
 
+void MarkdownHighlighter::setImageSizer(ImageSizer sizer)
+{
+    m_imageSizer = std::move(sizer);
+    rehighlight();
+}
+
 QList<markdown::Span> MarkdownHighlighter::symbols(const QTextBlock &block) const
 {
     // Blocks keep their data when the highlighter leaves their document.
@@ -155,7 +161,19 @@ void MarkdownHighlighter::highlightBlock(const QString &text)
 
     QList<markdown::Span> symbols;
     const bool revealed = !m_revealed.isNull() && currentBlock() == m_revealed.block();
-    if (m_hideSyntax && !revealed && blankFont()) {
+    const auto image = m_hideSyntax && !revealed && blankFont() && m_imageSizer
+        ? markdown::imageLine(text, previous)
+        : std::nullopt;
+    if (const QSize size = image ? m_imageSizer(*image) : QSize(); size.isValid()) {
+        // The whole line goes, and the blank font, whose ascent and descent
+        // add up to its pixel size, makes it as tall as the image.
+        QTextCharFormat hidden;
+        QFont blank = *blankFont();
+        blank.setPixelSize(std::max(1, size.height() + 2 * kImageMargin));
+        hidden.setFont(blank);
+        setFormat(0, int(text.size()), hidden);
+        symbols.append({0, text.size(), Style::ImageSymbol});
+    } else if (m_hideSyntax && !revealed && blankFont()) {
         QBitArray hidden(text.size());
         for (const markdown::Span &span : std::as_const(spans)) {
             if (span.style >= Style::Hideable)

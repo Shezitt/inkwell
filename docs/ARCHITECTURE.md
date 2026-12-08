@@ -34,7 +34,7 @@ a GUI and leaves the door open to other front ends.
 | `core/FuzzyMatch`          | Scores quick-switcher matches of a pattern against page titles     |
 | `core/MarkdownSyntax`      | Finds Markdown and links in a line, carrying fenced-code state     |
 | `core/Session`             | Persists open tabs, cursor positions and window layout             |
-| `core/BackgroundWriter`    | Writes page bodies and the session on a dedicated thread           |
+| `core/BackgroundWriter`    | Writes page bodies, images and the session on a dedicated thread   |
 | `core/AutosaveTimer`       | Decides *when* an edited page should be saved                      |
 | `ui/PageTreeModel`         | In-memory folder/page tree exposed as a `QAbstractItemModel`       |
 | `ui/NavigationPane`        | Sidebar: create, rename, delete folders and pages                  |
@@ -100,6 +100,15 @@ erDiagram
   same transaction as every insert, rename, edit and delete, so it can never
   drift from the notes, not even after a crash. It costs a second copy of the
   text, which is small for notes.
+- `attachments` (not shown) holds the images pages show, one row each: a
+  random name such as `3f9a0c1d2e4b5a6f.png`, the type, the size in pixels and
+  the data, last, so that listing images reads only the small columns. Pages
+  refer to an image by name in their Markdown, as
+  `![|400](attachment:3f9a0c1d2e4b5a6f.png)`, so the text stays plain. The
+  `BackgroundWriter` stores an image before, or with, any page that shows it,
+  so no page can show an image missing from disk. Images no page shows,
+  counting the trash, are deleted only if stored before the app started, so
+  undoing the deletion of an image's line works until the app quits.
 
 Migrations live in `core/Schema.cpp`. Each runs in its own transaction, so an
 upgrade interrupted halfway leaves the previous, consistent version. Inkwell

@@ -8,6 +8,16 @@
 using namespace Qt::StringLiterals;
 using namespace inkwell::markdown;
 
+namespace inkwell::markdown {
+char *toString(const Image &image)
+{
+    return QTest::toString(u"Image(%1, %2, %3, %4)"_s.arg(image.start)
+            .arg(image.length)
+            .arg(image.name)
+            .arg(image.width));
+}
+} // namespace inkwell::markdown
+
 namespace {
 
 /// The parts of @p line highlighted with @p style, in order.
@@ -200,6 +210,73 @@ private slots:
         QCOMPARE(findLinks(u"http://a.b [x](y)"_s, LineState::Normal),
             (QList<Link> {{0, 10, u"http://a.b"_s}, {11, 6, u"y"_s}}));
         QVERIFY(findLinks(u"no links [here] (x)"_s, LineState::Normal).isEmpty());
+    }
+
+    void imageLine_data()
+    {
+        QTest::addColumn<QString>("line");
+        QTest::addColumn<LineState>("state");
+        QTest::addColumn<std::optional<Image>>("image");
+        const auto image = [](qsizetype start, qsizetype length, const QString &name, int width) {
+            return std::optional<Image>(Image {start, length, name, width});
+        };
+        const LineState normal = LineState::Normal;
+        QTest::newRow("plain") << u"![](attachment:0123456789abcdef.png)"_s << normal
+                               << image(0, 36, u"0123456789abcdef.png"_s, 0);
+        QTest::newRow("width") << u"![|400](attachment:0123456789abcdef.jpg)"_s << normal
+                               << image(0, 40, u"0123456789abcdef.jpg"_s, 400);
+        QTest::newRow("alt and width") << u"![a diagram|25](attachment:0123456789abcdef.gif)"_s
+                                       << normal << image(0, 48, u"0123456789abcdef.gif"_s, 25);
+        QTest::newRow("alt only") << u"![a | b](attachment:0123456789abcdef.webp)"_s << normal
+                                  << image(0, 42, u"0123456789abcdef.webp"_s, 0);
+        QTest::newRow("spaces around") << u"  ![](attachment:0123456789abcdef.png) \t"_s << normal
+                                       << image(2, 36, u"0123456789abcdef.png"_s, 0);
+        QTest::newRow("text before")
+            << u"see ![](attachment:0123456789abcdef.png)"_s << normal << std::optional<Image>();
+        QTest::newRow("two images")
+            << u"![](attachment:0123456789abcdef.png)![](attachment:0123456789abcdef.png)"_s
+            << normal << std::optional<Image>();
+        QTest::newRow("upper case name")
+            << u"![](attachment:0123456789ABCDEF.png)"_s << normal << std::optional<Image>();
+        QTest::newRow("short name")
+            << u"![](attachment:0123.png)"_s << normal << std::optional<Image>();
+        QTest::newRow("other format")
+            << u"![](attachment:0123456789abcdef.exe)"_s << normal << std::optional<Image>();
+        QTest::newRow("web image")
+            << u"![](https://example.com/a.png)"_s << normal << std::optional<Image>();
+        QTest::newRow("in code block") << u"![](attachment:0123456789abcdef.png)"_s
+                                       << LineState::InTildeFence << std::optional<Image>();
+    }
+
+    void imageLine()
+    {
+        QFETCH(QString, line);
+        QFETCH(LineState, state);
+        QFETCH(std::optional<Image>, image);
+        QCOMPARE(inkwell::markdown::imageLine(line, state), image);
+    }
+
+    void imageReferences()
+    {
+        QCOMPARE(attachmentNames(u"a ![](attachment:0123456789abcdef.png) b\n"
+                                 "![|9](attachment:fedcba9876543210.jpg) attachment:nothing "
+                                 "attachment:0123456789abcdef.png"_s),
+            (QStringList {
+                u"0123456789abcdef.png"_s, u"fedcba9876543210.jpg"_s, u"0123456789abcdef.png"_s}));
+        QVERIFY(attachmentNames(u"no images"_s).isEmpty());
+
+        QVERIFY(isAttachmentName(u"0123456789abcdef.png"_s));
+        QVERIFY(!isAttachmentName(u"0123456789abcdef.png "_s));
+        QVERIFY(!isAttachmentName(u"../0123456789abcdef.png"_s));
+
+        QCOMPARE(
+            imageMarkdown(u"0123456789abcdef.png"_s), u"![](attachment:0123456789abcdef.png)"_s);
+        QCOMPARE(imageMarkdown(u"0123456789abcdef.png"_s, 320),
+            u"![|320](attachment:0123456789abcdef.png)"_s);
+        QCOMPARE(inkwell::markdown::imageLine(
+                     imageMarkdown(u"0123456789abcdef.png"_s, 320), LineState::Normal)
+                     ->width,
+            320);
     }
 
     void linkUrl_data()

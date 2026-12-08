@@ -522,6 +522,63 @@ private slots:
         QCOMPARE(pageTitles(*m_store, folder->id), (QStringList {u"c"_s, u"a"_s, u"d"_s}));
     }
 
+    void storesImages()
+    {
+        const Attachment a {u"0123456789abcdef.png"_s, u"image/png"_s, 640, 480};
+        const Attachment b {u"fedcba9876543210.jpg"_s, u"image/jpeg"_s, 20, 10};
+        QVERIFY(m_store->attachments().isEmpty());
+        QVERIFY(m_store->addAttachment(a, "png bytes"));
+        QVERIFY(m_store->addAttachment(b, QByteArray("\x00\xff\x00", 3)));
+
+        QCOMPARE(m_store->attachments(), (QList<Attachment> {a, b}));
+        QCOMPARE(m_store->attachmentData(a.name), QByteArray("png bytes"));
+        QCOMPARE(m_store->attachmentData(b.name), QByteArray("\x00\xff\x00", 3)); // binary safe
+
+        // Storing a name again replaces it.
+        const Attachment bigger {a.name, u"image/png"_s, 800, 600};
+        QVERIFY(m_store->addAttachment(bigger, "new bytes"));
+        QCOMPARE(m_store->attachments(), (QList<Attachment> {b, bigger}));
+        QCOMPARE(m_store->attachmentData(a.name), QByteArray("new bytes"));
+
+        expectWarning();
+        QCOMPARE(m_store->attachmentData(u"aaaaaaaaaaaaaaaa.png"_s), std::nullopt);
+    }
+
+    void removesOnlyUnusedImages()
+    {
+        const auto folder = m_store->createFolder(kNoFolder, u"F"_s);
+        const auto live = m_store->createPage(folder->id, u"live"_s);
+        const auto trashed = m_store->createPage(folder->id, u"trashed"_s);
+        const auto image = [this](const QString &name) {
+            QVERIFY(m_store->addAttachment({name, u"image/png"_s, 1, 1}, "x"));
+        };
+        image(u"aaaaaaaaaaaaaaaa.png"_s); // shown by a page
+        image(u"bbbbbbbbbbbbbbbb.png"_s); // shown, with a width, by a page in the trash
+        image(u"cccccccccccccccc.png"_s); // shown by no page
+        image(u"dddddddddddddddd.png"_s); // shown by no page, but stored after the cutoff
+        QVERIFY(m_store->setPageBody(
+            live->id, u"before\n![](attachment:aaaaaaaaaaaaaaaa.png)\nafter"_s));
+        QVERIFY(m_store->setPageBody(trashed->id, u"![|300](attachment:bbbbbbbbbbbbbbbb.png)"_s));
+        QVERIFY(m_store->trashPage(trashed->id));
+        QVERIFY(m_db->exec(u"UPDATE attachments SET created_at = 1000"_s));
+        QVERIFY(m_db->exec(
+            u"UPDATE attachments SET created_at = 3000 WHERE name = 'dddddddddddddddd.png'"_s));
+
+        QCOMPARE(m_store->removeUnusedAttachments(2000), 1);
+        QStringList left;
+        for (const Attachment &a : m_store->attachments())
+            left.append(a.name);
+        QCOMPARE(left,
+            (QStringList {
+                u"aaaaaaaaaaaaaaaa.png"_s, u"bbbbbbbbbbbbbbbb.png"_s, u"dddddddddddddddd.png"_s}));
+        QCOMPARE(m_store->removeUnusedAttachments(2000), 0);
+
+        // Once the trash is emptied, its page's image goes too.
+        QVERIFY(m_store->emptyTrash());
+        QCOMPARE(m_store->removeUnusedAttachments(2000), 1);
+        QCOMPARE(m_store->attachments().size(), 2);
+    }
+
     void emptyingTheTrashDeletesForGood()
     {
         const auto keep = m_store->createFolder(kNoFolder, u"Keep"_s);

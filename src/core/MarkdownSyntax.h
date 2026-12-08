@@ -3,8 +3,11 @@
 
 #include <QList>
 #include <QString>
+#include <QStringList>
 #include <QStringView>
 #include <QUrl>
+
+#include <optional>
 
 namespace inkwell::markdown {
 
@@ -61,6 +64,22 @@ struct Link
     friend bool operator==(const Link &, const Link &) = default;
 };
 
+/// An image stored in the notebook, shown by a line of its own:
+/// ![alt](attachment:<name>), with an optional width in pixels after the
+/// alt text, as in ![|400](attachment:<name>) or ![diagram|400](…).
+struct Image
+{
+    qsizetype start = 0; ///< of the ![, after any indentation
+    qsizetype length = 0; ///< up to and including the )
+    QString name; ///< such as 3f9a0c1d2e4b5a6f.png
+    int width = 0; ///< 0 for the image's own
+
+    friend bool operator==(const Image &, const Image &) = default;
+};
+
+/// What a link target starts with to name an image stored in the notebook.
+inline constexpr QStringView kAttachmentScheme = u"attachment:";
+
 /// State carried from one line to the next: whether it is inside a fenced
 /// code block, and which fence closes it.
 enum class LineState { Normal = 0, InBacktickFence = 1, InTildeFence = 2 };
@@ -85,5 +104,21 @@ enum class LineState { Normal = 0, InBacktickFence = 1, InTildeFence = 2 };
 /// Invalid for anything else, such as a relative path or a local file,
 /// which a click must not open. A target starting with www. is a web page.
 [[nodiscard]] QUrl linkUrl(QStringView target);
+
+/// Whether @p name can name a stored image: 16 lowercase hex digits and the
+/// extension of its format, such as 3f9a0c1d2e4b5a6f.png.
+[[nodiscard]] bool isAttachmentName(QStringView name);
+
+/// The image that @p line shows, if it consists of nothing but one, apart
+/// from spaces around it, and it is not inside a fenced code block.
+[[nodiscard]] std::optional<Image> imageLine(QStringView line, LineState previous);
+
+/// The names of all stored images that @p text refers to, wherever they
+/// appear, in order and with repeats.
+[[nodiscard]] QStringList attachmentNames(QStringView text);
+
+/// The Markdown that shows image @p name, @p width pixels wide (0 for its
+/// own width).
+[[nodiscard]] QString imageMarkdown(const QString &name, int width = 0);
 
 } // namespace inkwell::markdown

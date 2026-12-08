@@ -5,6 +5,7 @@
 #include "core/Schema.h"
 #include "core/Session.h"
 
+#include <QDateTime>
 #include <QFile>
 #include <QRegularExpression>
 #include <QSignalSpy>
@@ -193,6 +194,88 @@ private slots:
         writer.savePage(page, u"after restart"_s);
         QVERIFY(writer.flush(5000));
         QCOMPARE(m_store->pageBody(page).value(), u"after restart"_s);
+    }
+
+    void storesImagesOnItsOwnThread()
+    {
+        const PageId page = newPage();
+        BackgroundWriter writer;
+        QSignalSpy saved(&writer, &BackgroundWriter::attachmentSaved);
+        QVERIFY(writer.start(dbPath()));
+
+        const Attachment image {u"0123456789abcdef.png"_s, u"image/png"_s, 4, 3};
+        QThread *producedOn = nullptr;
+        writer.saveAttachment(image, [&producedOn] {
+            producedOn = QThread::currentThread();
+            return QByteArray("encoded");
+        });
+        writer.savePage(page, u"![](attachment:0123456789abcdef.png)"_s);
+        QVERIFY(writer.flush(5000));
+
+        QVERIFY(producedOn && producedOn != QThread::currentThread());
+        QCOMPARE(m_store->attachments(), QList<Attachment> {image});
+        QCOMPARE(m_store->attachmentData(image.name), QByteArray("encoded"));
+        QTRY_COMPARE(saved.size(), 1);
+        QCOMPARE(saved.constFirst().at(0).toString(), image.name);
+    }
+
+    void storesNoImageWithoutData()
+    {
+        const PageId page = newPage();
+        BackgroundWriter writer;
+        QSignalSpy saved(&writer, &BackgroundWriter::attachmentSaved);
+        QVERIFY(writer.start(dbPath()));
+
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(u"no data for image"_s));
+        writer.saveAttachment({u"0123456789abcdef.png"_s, u"image/png"_s, 1, 1}, [] {
+            return QByteArray(); // could not be encoded
+        });
+        writer.savePage(page, u"text"_s);
+        QVERIFY(writer.flush(5000));
+        QVERIFY(m_store->attachments().isEmpty());
+        QCOMPARE(m_store->pageBody(page).value(), u"text"_s); // the rest is saved
+        QTest::qWait(50);
+        QVERIFY(saved.isEmpty());
+    }
+
+    void retriesImagesWithoutProducingThemAgain()
+    {
+        // Every write of an image fails while the table "failing" has a row.
+        QVERIFY(m_db->exec(u"CREATE TABLE failing (x)"_s));
+        QVERIFY(m_db->exec(u"INSERT INTO failing VALUES (1)"_s));
+        QVERIFY(m_db->exec(u"CREATE TRIGGER fail_images BEFORE INSERT ON attachments"
+                           " WHEN EXISTS (SELECT 1 FROM failing)"
+                           " BEGIN SELECT RAISE(ABORT, 'disk full'); END"_s));
+        const PageId page = newPage();
+        BackgroundWriter writer;
+        QSignalSpy failed(&writer, &BackgroundWriter::saveFailed);
+        QVERIFY(writer.start(dbPath()));
+
+        QAtomicInt produced = 0;
+        writer.saveAttachment({u"0123456789abcdef.png"_s, u"image/png"_s, 1, 1}, [&produced] {
+            produced.ref();
+            return QByteArray("encoded");
+        });
+        writer.savePage(page, u"![](attachment:0123456789abcdef.png)"_s);
+        QTRY_VERIFY(!failed.isEmpty());
+        // The page went back with the image: it is not on disk without it.
+        QCOMPARE(m_store->pageBody(page).value(), QString());
+
+        QVERIFY(m_db->exec(u"DELETE FROM failing"_s));
+        QVERIFY(writer.flush(5000));
+        QCOMPARE(m_store->attachmentData(u"0123456789abcdef.png"_s), QByteArray("encoded"));
+        QCOMPARE(m_store->pageBody(page).value(), u"![](attachment:0123456789abcdef.png)"_s);
+        QCOMPARE(produced.loadRelaxed(), 1);
+    }
+
+    void removesUnusedImages()
+    {
+        QVERIFY(m_store->addAttachment({u"0123456789abcdef.png"_s, u"image/png"_s, 1, 1}, "x"));
+        BackgroundWriter writer;
+        QVERIFY(writer.start(dbPath()));
+        writer.removeUnusedAttachments(QDateTime::currentMSecsSinceEpoch() + 1000);
+        QVERIFY(writer.flush(5000));
+        QVERIFY(m_store->attachments().isEmpty());
     }
 
     void acceptsSavesFromManyThreads()

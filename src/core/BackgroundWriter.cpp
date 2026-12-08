@@ -87,6 +87,23 @@ quint64 BackgroundWriter::savePage(PageId id, const QString &body)
     return ticket;
 }
 
+void BackgroundWriter::saveAttachment(
+    const Attachment &attachment, std::function<QByteArray()> data)
+{
+    QMutexLocker lock(&m_mutex);
+    ++m_lastTicket; // so that flush() waits for it too
+    m_pending.attachments.append({attachment, std::move(data), std::nullopt});
+    m_workAvailable.wakeOne();
+}
+
+void BackgroundWriter::removeUnusedAttachments(qint64 createdBefore)
+{
+    QMutexLocker lock(&m_mutex);
+    ++m_lastTicket;
+    m_pending.removeUnusedBefore = createdBefore;
+    m_workAvailable.wakeOne();
+}
+
 void BackgroundWriter::saveSession(const SessionState &state)
 {
     QMutexLocker lock(&m_mutex);
@@ -161,6 +178,8 @@ void BackgroundWriter::processQueue(Database &db, NoteStore &store)
             m_durableTicket = batchTicket;
             m_progress.wakeAll();
             lock.unlock();
+            for (const PendingAttachment &pending : std::as_const(batch.attachments))
+                emit attachmentSaved(pending.attachment.name);
             for (auto it = batch.pages.cbegin(); it != batch.pages.cend(); ++it)
                 emit pageSaved(it.key(), it.value().ticket);
             lock.relock();
@@ -176,6 +195,10 @@ void BackgroundWriter::processQueue(Database &db, NoteStore &store)
         }
         if (!m_pending.session)
             m_pending.session = std::move(batch.session);
+        // Images go first again, ahead of any queued since, which may refer to them.
+        m_pending.attachments = std::move(batch.attachments) + std::move(m_pending.attachments);
+        if (!m_pending.removeUnusedBefore)
+            m_pending.removeUnusedBefore = batch.removeUnusedBefore;
         lock.unlock();
         for (auto it = batch.pages.cbegin(); it != batch.pages.cend(); ++it)
             emit saveFailed(it.key(), error);
@@ -192,10 +215,30 @@ void BackgroundWriter::processQueue(Database &db, NoteStore &store)
 
 bool BackgroundWriter::writeBatch(Database &db, NoteStore &store, Batch &batch, QString *error)
 {
+    // Images before pages, which may show them. Producing the data, which
+    // may be slow, happens before the transaction takes the write lock.
+    for (auto it = batch.attachments.begin(); it != batch.attachments.end();) {
+        if (!it->data)
+            it->data = it->produce();
+        if (it->data->isEmpty()) {
+            qCWarning(lcStorage) << "no data for image" << it->attachment.name << "- not stored";
+            it = batch.attachments.erase(it);
+        } else {
+            ++it;
+        }
+    }
+
     Transaction tx(db);
     if (!tx.isActive()) {
         *error = db.lastError();
         return false;
+    }
+
+    for (const PendingAttachment &pending : std::as_const(batch.attachments)) {
+        if (!store.addAttachment(pending.attachment, *pending.data)) {
+            *error = store.lastError();
+            return false;
+        }
     }
 
     for (auto it = batch.pages.begin(); it != batch.pages.end();) {
@@ -215,12 +258,22 @@ bool BackgroundWriter::writeBatch(Database &db, NoteStore &store, Batch &batch, 
         return false;
     }
 
+    if (batch.removeUnusedBefore) {
+        const int removed = store.removeUnusedAttachments(*batch.removeUnusedBefore);
+        if (removed < 0) {
+            *error = store.lastError();
+            return false;
+        }
+        if (removed > 0)
+            qCInfo(lcStorage) << "deleted" << removed << "unused image(s)";
+    }
+
     if (!tx.commit()) {
         *error = db.lastError();
         return false;
     }
-    qCDebug(lcStorage) << "wrote" << batch.pages.size() << "page(s)"
-                       << (batch.session ? "and the session" : "");
+    qCDebug(lcStorage) << "wrote" << batch.attachments.size() << "image(s)," << batch.pages.size()
+                       << "page(s)" << (batch.session ? "and the session" : "");
     return true;
 }
 

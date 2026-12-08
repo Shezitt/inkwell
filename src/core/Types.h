@@ -34,6 +34,18 @@ struct Page
     friend bool operator==(const Page &, const Page &) = default;
 };
 
+/// An image stored in the notebook, which pages show by its name. Its data
+/// is loaded separately and only on demand.
+struct Attachment
+{
+    QString name; ///< such as 3f9a0c1d2e4b5a6f.png, as pages refer to it
+    QString mimeType; ///< such as image/png
+    int width = 0; ///< in pixels
+    int height = 0;
+
+    friend bool operator==(const Attachment &, const Attachment &) = default;
+};
+
 /// A folder or page in the trash, as listed by NoteStore::trash().
 struct TrashItem
 {

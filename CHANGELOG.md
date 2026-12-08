@@ -11,6 +11,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - View > Theme chooses the colours: Follow System, as before, or always
   Light or always Dark, whatever the system uses. The choice is remembered.
+- Images: Ctrl+V pastes a copied image or image file, and dropping one in
+  works too. It shows in the page, on a line of its own, no wider than the
+  text. The image is stored in the notebook, and the page holds a line of
+  Markdown for it, such as `![](attachment:3f9a0c1d2e4b5a6f.png)`, which
+  shows instead while the cursor is on it. Images no page shows any more are
+  deleted the next time Inkwell starts. The notebook is upgraded for images
+  on the first start; earlier versions then refuse to open it.
 
 ### Fixed
 

@@ -40,6 +40,7 @@ a GUI and leaves the door open to other front ends.
 | `ui/NavigationPane`        | Sidebar: create, rename, delete folders and pages                  |
 | `ui/EditorView`            | Editor for one page; saves via the writer; symbols; opens links    |
 | `ui/MarkdownHighlighter`   | Turns Markdown spans into theme-aware formats; hides syntax        |
+| `ui/ImageStore`            | Images for all editors: sizes, pasting, reading on its own thread  |
 | `ui/EditorArea`            | Tabs; one `EditorView` per open page                               |
 | `ui/SearchPopup`           | Base of the search popups: input, results, keyboard handling       |
 | `ui/QuickSwitcher`         | Ctrl+P: open a page by (fuzzy) name                                |
@@ -235,6 +236,18 @@ what is saved, copied and searched is exactly what was typed.
 - **Search never scans the notes.** The quick switcher matches the page names
   already in memory: about 5 ms for 10,000 pages per keystroke. Full-text
   search asks the FTS5 index: 6-10 ms per keystroke for 5,000 pages of 2 KB.
+- **Images never slow down typing or opening a page.**
+  - Pasting hands the image to the writer: a PNG copied as such is stored as
+    it is, and a raw image is encoded to PNG on the writer thread.
+  - `ImageStore` knows every image's size from a small query at startup, so a
+    page is laid out at once. An image is read only when it is drawn, on a
+    thread of its own with its own connection, which also scales it to the
+    size shown. Up to 128 MiB of shown images stay in memory.
+  - `QPlainTextEdit` cannot lay out pictures, so the highlighter hides an
+    image's line in the blank font, at the size that makes the line as tall
+    as the image, and the editor draws the image there. The cap on its width
+    leaves room for a scroll bar either way, so a scroll bar showing up never
+    resizes images, which could make it go again.
 - **`QPlainTextEdit`** is Qt's text widget for large documents; its layout is
   incremental and per block.
 - **WAL lets reads and writes run concurrently.** The UI connection can read a
@@ -247,6 +260,8 @@ what is saved, copied and searched is exactly what was typed.
 - The UI thread owns the main connection and uses it for reads and for rare,
   user-initiated structural changes (create, rename, delete).
 - The writer thread owns its own connection and handles all frequent writes.
+- `ImageStore`'s loader thread owns a third connection, only for reading
+  images.
 - Before loading a page body, `EditorArea` calls `BackgroundWriter::flush()`
   so it never reads text older than a save still in the queue.
 

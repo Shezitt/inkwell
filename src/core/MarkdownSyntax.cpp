@@ -38,6 +38,25 @@ struct Patterns
         u"(?<![\\w_])(_)(?![_\\s])(.+?)(?<![_\\s])(_)(?![\\w_])"_s};
 };
 
+/// The name of a stored image, as isAttachmentName() describes it.
+constexpr auto kAttachmentName = u"[0-9a-f]{16}\\.(?:png|jpg|gif|webp)";
+
+struct ImagePatterns
+{
+    QRegularExpression name {u"^"_s + kAttachmentName + u"$"_s};
+    QRegularExpression line {
+        u"^[ \\t]*(!\\[([^\\]]*)\\]\\(attachment:("_s + kAttachmentName + u")\\))[ \\t]*$"_s};
+    QRegularExpression reference {u"attachment:("_s + kAttachmentName + u")"_s};
+    // The width at the end of the alt text: ![|400] or ![a diagram|400].
+    QRegularExpression width {u"\\|(\\d{1,5})$"_s};
+};
+
+const ImagePatterns &imagePatterns()
+{
+    static const ImagePatterns instance;
+    return instance;
+}
+
 const Patterns &patterns()
 {
     static const Patterns instance;
@@ -241,6 +260,39 @@ QList<Link> findLinks(QStringView line, LineState previous)
     std::sort(
         links.begin(), links.end(), [](const Link &a, const Link &b) { return a.start < b.start; });
     return links;
+}
+
+bool isAttachmentName(QStringView name)
+{
+    return imagePatterns().name.match(name.toString()).hasMatch();
+}
+
+std::optional<Image> imageLine(QStringView line, LineState previous)
+{
+    if (previous != LineState::Normal)
+        return std::nullopt;
+    const auto m = imagePatterns().line.match(line.toString());
+    if (!m.hasMatch())
+        return std::nullopt;
+    int width = 0;
+    if (const auto w = imagePatterns().width.match(m.captured(2)); w.hasMatch())
+        width = w.capturedView(1).toInt();
+    return Image {m.capturedStart(1), m.capturedLength(1), m.captured(3), width};
+}
+
+QStringList attachmentNames(QStringView text)
+{
+    QStringList names;
+    const QString subject = text.toString();
+    for (auto it = imagePatterns().reference.globalMatch(subject); it.hasNext();)
+        names.append(it.next().captured(1));
+    return names;
+}
+
+QString imageMarkdown(const QString &name, int width)
+{
+    const QString alt = width > 0 ? u"|"_s + QString::number(width) : QString();
+    return u"![%1](%2%3)"_s.arg(alt, kAttachmentScheme, name);
 }
 
 QUrl linkUrl(QStringView target)
